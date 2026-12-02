@@ -1,0 +1,366 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { supabase } from "../lib/supabase";
+
+const SELECT =
+  "id, tenant_id, station_id, service_id, client_name, client_phone, client_email, date, start_time, end_time, status, payment_status, deposit_amount, expires_at, reminder_sent, email_reminder_sent_at, cancel_token, services(name, duration_minutes, price)";
+
+const TENANT_SELECT =
+  "id, business_name, slug, phone, timezone, allow_station_choice, require_deposit, default_deposit_amount, booking_window_days, subscription_plan, subscription_status, logo_url, address, notify_email, ask_client_email";
+
+const STATION_SELECT = "id, name, is_active, created_at";
+const SERVICE_SELECT =
+  "id, name, duration_minutes, price, is_active, require_deposit, deposit_amount";
+const SCHEDULE_SELECT = "id, station_id, day_of_week, start_time, end_time";
+
+/** Una seña vencida ya liberó el horario: no debe mostrarse como turno activo. */
+function isLive(appt, nowMs = Date.now()) {
+  if (appt.status === "pending_payment" && appt.expires_at) {
+    return Date.parse(appt.expires_at) > nowMs;
+  }
+  return true;
+}
+
+function inRange(dateStr, from, to) {
+  if (!dateStr) return false;
+  return dateStr >= from && dateStr <= to;
+}
+
+const MANUAL_ERRORS = {
+  slot_taken: "Ese puesto ya tiene un turno que se superpone con ese horario.",
+  outside_schedule: "Ese horario está fuera de la atención del puesto.",
+  slot_in_past: "Ese horario ya pasó.",
+  date_in_past: "No se pueden agendar turnos en fechas pasadas.",
+  invalid_name: "Revisá el nombre del cliente (2 a 80 caracteres).",
+  invalid_phone: "Revisá el número de WhatsApp.",
+  invalid_email: "Revisá el email del cliente.",
+  station_not_found: "El puesto elegido no está disponible.",
+  service_not_found: "El servicio elegido no está disponible.",
+  forbidden: "No tenés permiso para agendar en este comercio.",
+};
+
+/**
+ * @param {string} selectedDate
+ * @param {{ onRealtimeAppointment?: Function, dateFrom?: string, dateTo?: string }} [options]
+ * dateFrom/dateTo: si se pasan, carga el rango (semana/mes). Si no, solo selectedDate.
+ */
+export function useAdminDashboard(
+  selectedDate,
+  { onRealtimeAppointment, dateFrom, dateTo } = {}
+) {
+  const [loading, setLoading] = useState(true);
+  const [loadingAppointments, setLoadingAppointments] = useState(false);
+  const [error, setError] = useState(null);
+  const [tenant, setTenant] = useState(null);
+  const [stations, setStations] = useState([]);
+  const [services, setServices] = useState([]);
+  const [schedules, setSchedules] = useState([]);
+  const [schedulesCount, setSchedulesCount] = useState(0);
+  const [appointments, setAppointments] = useState([]);
+
+  const rangeFrom = dateFrom || selectedDate;
+  const rangeTo = dateTo || selectedDate;
+
+  const rangeRef = useRef({ from: rangeFrom, to: rangeTo, selected: selectedDate });
+  const onRealtimeRef = useRef(onRealtimeAppointment);
+  /** Ids creados desde el panel: no disparar “nuevo turno” por el eco de Realtime. */
+  const ignoreRealtimeIdsRef = useRef(new Set());
+
+  useEffect(() => {
+    rangeRef.current = { from: rangeFrom, to: rangeTo, selected: selectedDate };
+  }, [rangeFrom, rangeTo, selectedDate]);
+  useEffect(() => {
+    onRealtimeRef.current = onRealtimeAppointment;
+  }, [onRealtimeAppointment]);
+
+  const loadBaseData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const {
+        data: { user },
+        error: authErr,
+      } = await supabase.auth.getUser();
+      if (authErr || !user) throw new Error("Sesión no iniciada.");
+
+      let tenantData = null;
+      const owned = await supabase
+        .from("tenants")
+        .select(TENANT_SELECT)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (owned.data) {
+        tenantData = owned.data;
+      } else {
+        const { data: membership } = await supabase
+          .from("tenant_members")
+          .select("tenant_id")
+          .eq("user_id", user.id)
+          .limit(1)
+          .maybeSingle();
+        if (membership?.tenant_id) {
+          const memTenant = await supabase
+            .from("tenants")
+            .select(TENANT_SELECT)
+            .eq("id", membership.tenant_id)
+            .single();
+          tenantData = memTenant.data;
+        }
+      }
+
+      if (!tenantData) throw new Error("No se encontró un comercio asociado a esta cuenta.");
+
+      const [stRes, srvRes, schRes] = await Promise.all([
+        supabase
+          .from("stations")
+          .select(STATION_SELECT)
+          .eq("tenant_id", tenantData.id)
+          .eq("is_active", true)
+          .order("created_at"),
+        supabase
+          .from("services")
+          .select(SERVICE_SELECT)
+          .eq("tenant_id", tenantData.id)
+          .eq("is_active", true)
+          .order("name"),
+        supabase
+          .from("schedules")
+          .select(SCHEDULE_SELECT)
+          .eq("tenant_id", tenantData.id),
+      ]);
+      if (stRes.error) throw new Error("No se pudieron cargar los puestos.");
+      if (srvRes.error) throw new Error("No se pudieron cargar los servicios.");
+      if (schRes.error) throw new Error("No se pudieron cargar los horarios.");
+
+      setTenant(tenantData);
+      setStations(stRes.data ?? []);
+      setServices(srvRes.data ?? []);
+      setSchedules(schRes.data ?? []);
+      setSchedulesCount((schRes.data ?? []).length);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBaseData();
+  }, [loadBaseData]);
+
+  const fetchAppointments = useCallback(async (tenantId, from, to) => {
+    const { data, error: appErr } = await supabase
+      .from("appointments")
+      .select(SELECT)
+      .eq("tenant_id", tenantId)
+      .gte("date", from)
+      .lte("date", to)
+      .neq("status", "cancelled")
+      .order("date")
+      .order("start_time");
+    if (appErr) throw new Error("No se pudieron cargar los turnos.");
+    return (data ?? []).filter((a) => isLive(a));
+  }, []);
+
+  useEffect(() => {
+    if (!tenant?.id || !rangeFrom || !rangeTo) return;
+    let active = true;
+    setLoadingAppointments(true);
+    fetchAppointments(tenant.id, rangeFrom, rangeTo)
+      .then((rows) => {
+        if (active) {
+          setAppointments(rows);
+          setError(null);
+        }
+      })
+      .catch((e) => active && setError(e.message))
+      .finally(() => active && setLoadingAppointments(false));
+    return () => {
+      active = false;
+    };
+  }, [tenant?.id, rangeFrom, rangeTo, fetchAppointments]);
+
+  // Realtime: avisos + refetch si el cambio afecta el rango visible
+  useEffect(() => {
+    if (!tenant?.id) return;
+    let timer;
+    const channel = supabase
+      .channel(`appointments-${tenant.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "appointments",
+          filter: `tenant_id=eq.${tenant.id}`,
+        },
+        (payload) => {
+          const row = payload.new;
+          const id = row?.id;
+
+          if (payload.eventType === "INSERT" && row && id) {
+            if (ignoreRealtimeIdsRef.current.has(id)) {
+              ignoreRealtimeIdsRef.current.delete(id);
+            } else if (
+              row.status === "confirmed" ||
+              row.status === "pending_payment"
+            ) {
+              onRealtimeRef.current?.({ type: "created", appointment: row });
+            }
+          }
+
+          if (
+            payload.eventType === "UPDATE" &&
+            row &&
+            payload.old?.payment_status === "pending" &&
+            row.payment_status === "paid"
+          ) {
+            if (!ignoreRealtimeIdsRef.current.has(id)) {
+              onRealtimeRef.current?.({ type: "paid", appointment: row });
+            }
+          }
+
+          const changedDate = row?.date || payload.old?.date;
+          const { from, to } = rangeRef.current;
+          if (changedDate && !inRange(changedDate, from, to)) return;
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            const r = rangeRef.current;
+            fetchAppointments(tenant.id, r.from, r.to)
+              .then(setAppointments)
+              .catch(() => {});
+          }, 250);
+        }
+      )
+      .subscribe();
+    return () => {
+      clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [tenant?.id, fetchAppointments]);
+
+  const reloadAppointments = useCallback(async () => {
+    if (!tenant?.id) return;
+    const r = rangeRef.current;
+    setAppointments(await fetchAppointments(tenant.id, r.from, r.to));
+  }, [tenant?.id, fetchAppointments]);
+
+  async function markDepositPaid(appointmentId) {
+    const { error: payErr } = await supabase
+      .from("appointments")
+      .update({ payment_status: "paid", status: "confirmed", expires_at: null })
+      .eq("id", appointmentId);
+    if (payErr) throw new Error("No se pudo marcar la seña como paga.");
+    setAppointments((prev) =>
+      prev.map((a) =>
+        a.id === appointmentId
+          ? { ...a, payment_status: "paid", status: "confirmed", expires_at: null }
+          : a
+      )
+    );
+  }
+
+  async function markRefundDone(appointmentId) {
+    const { error: rpcErr } = await supabase.rpc("mark_refund_done", {
+      p_appointment_id: appointmentId,
+    });
+    if (rpcErr) throw new Error("No se pudo marcar la devolución como hecha.");
+    setAppointments((prev) => prev.filter((a) => a.id !== appointmentId));
+  }
+
+  async function cancelAppointment(appointmentId) {
+    const { error: cancelErr } = await supabase
+      .from("appointments")
+      .update({ status: "cancelled" })
+      .eq("id", appointmentId);
+    if (cancelErr) throw new Error("No se pudo cancelar el turno.");
+    setAppointments((prev) => prev.filter((a) => a.id !== appointmentId));
+  }
+
+  async function markReminderSent(appointmentId) {
+    const { error: updateErr } = await supabase
+      .from("appointments")
+      .update({ reminder_sent: true })
+      .eq("id", appointmentId);
+    if (!updateErr) {
+      setAppointments((prev) =>
+        prev.map((a) => (a.id === appointmentId ? { ...a, reminder_sent: true } : a))
+      );
+    }
+  }
+
+  /** Actualiza UI local tras enviar recordatorio por email (la Edge Function ya persiste el timestamp). */
+  function markEmailReminderSent(appointmentId, sentAt = new Date().toISOString()) {
+    setAppointments((prev) =>
+      prev.map((a) =>
+        a.id === appointmentId ? { ...a, email_reminder_sent_at: sentAt } : a
+      )
+    );
+  }
+
+  async function createManualAppointment(payload) {
+    if (!tenant?.id) throw new Error("No se encontró el comercio activo.");
+
+    const { data, error: rpcErr } = await supabase.rpc("create_manual_booking", {
+      p_station_id: payload.station_id,
+      p_service_id: payload.service_id,
+      p_date: payload.date,
+      p_start_time: payload.start_time,
+      p_client_name: payload.client_name,
+      p_client_phone: payload.client_phone || "",
+      p_client_email: payload.client_email || null,
+    });
+
+    if (rpcErr) {
+      const msg = String(rpcErr.message || "");
+      const key = Object.keys(MANUAL_ERRORS).find((k) => msg.includes(k));
+      throw new Error(key ? MANUAL_ERRORS[key] : "No se pudo agendar el turno manual.");
+    }
+
+    const service = services.find((s) => s.id === payload.service_id);
+    const row = {
+      ...data,
+      services: service
+        ? {
+            name: service.name,
+            duration_minutes: service.duration_minutes,
+            price: service.price,
+          }
+        : null,
+    };
+
+    if (data?.id) ignoreRealtimeIdsRef.current.add(data.id);
+
+    const { from, to } = rangeRef.current;
+    if (data.date && inRange(data.date, from, to)) {
+      setAppointments((prev) =>
+        [...prev, row].sort((a, b) =>
+          a.date === b.date
+            ? a.start_time.localeCompare(b.start_time)
+            : a.date.localeCompare(b.date)
+        )
+      );
+    }
+    return row;
+  }
+
+  return {
+    loading,
+    loadingAppointments,
+    error,
+    tenant,
+    stations,
+    services,
+    schedules,
+    schedulesCount,
+    appointments,
+    setStations,
+    cancelAppointment,
+    markReminderSent,
+    markEmailReminderSent,
+    markDepositPaid,
+    markRefundDone,
+    createManualAppointment,
+    reload: reloadAppointments,
+    retry: loadBaseData,
+  };
+}

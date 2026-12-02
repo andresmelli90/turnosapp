@@ -1,0 +1,1466 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Check,
+  Edit2,
+  Plus,
+  Power,
+  Save,
+  Scissors,
+  Trash2,
+  Users,
+  Store,
+  X,
+  Clock,
+} from "lucide-react";
+import { supabase } from "../../lib/supabase";
+import { ScheduleEditor } from "./ScheduleEditor";
+import { updateStationName } from "../../lib/stations";
+import { Spinner } from "../../components/ui/Skeleton";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+
+const INPUT_CLASS =
+  "w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15";
+
+const PRIMARY_BTN =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-fg disabled:opacity-50";
+
+const RESERVED_SLUGS = [
+  "login",
+  "admin",
+  "api",
+  "assets",
+  "cancel",
+  "analytics",
+  "staff",
+  "pago",
+  "confirmacion",
+];
+
+const TIMEZONE_OPTIONS = [
+  "America/Argentina/Buenos_Aires",
+  "America/Argentina/Cordoba",
+  "America/Argentina/Mendoza",
+  "America/Argentina/Salta",
+  "America/Santiago",
+  "America/Sao_Paulo",
+  "America/Montevideo",
+  "America/Mexico_City",
+  "UTC",
+];
+
+const TABS = [
+  { id: "comercio", label: "Comercio", icon: Store },
+  { id: "puestos", label: "Puestos", icon: Users },
+  { id: "servicios", label: "Servicios", icon: Scissors },
+  { id: "horarios", label: "Horarios", icon: Clock },
+];
+
+function depositModeFromBool(val) {
+  if (val === true) return "true";
+  if (val === false) return "false";
+  return "inherit";
+}
+
+function depositBoolFromMode(mode) {
+  if (mode === "true") return true;
+  if (mode === "false") return false;
+  return null;
+}
+
+function Switch({ checked, onChange, id }) {
+  return (
+    <button
+      type="button"
+      id={id}
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+        checked ? "bg-accent" : "bg-surface-2"
+      }`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface transition ${
+          checked ? "translate-x-5" : "translate-x-0"
+        }`}
+      />
+    </button>
+  );
+}
+
+const VALID_TABS = new Set(["comercio", "puestos", "servicios", "horarios"]);
+
+export function SettingsPage() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabFromUrl = searchParams.get("tab");
+
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState(() =>
+    VALID_TABS.has(tabFromUrl) ? tabFromUrl : "comercio"
+  );
+
+  useEffect(() => {
+    if (VALID_TABS.has(tabFromUrl)) setTab(tabFromUrl);
+  }, [tabFromUrl]);
+
+  function selectTab(id) {
+    setTab(id);
+    setSearchParams({ tab: id }, { replace: true });
+  }
+  const [tenant, setTenant] = useState(null);
+  const [stations, setStations] = useState([]);
+  const [services, setServices] = useState([]);
+
+  const [businessName, setBusinessName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [phone, setPhone] = useState("");
+  const [timezone, setTimezone] = useState("America/Argentina/Buenos_Aires");
+  const [bookingWindowDays, setBookingWindowDays] = useState(14);
+  const [address, setAddress] = useState("");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [notifyEmail, setNotifyEmail] = useState("");
+  const [askClientEmail, setAskClientEmail] = useState(true);
+  const [allowStationChoice, setAllowStationChoice] = useState(true);
+  const [requireDeposit, setRequireDeposit] = useState(false);
+  const [defaultDepositAmount, setDefaultDepositAmount] = useState("");
+  const [savingTenant, setSavingTenant] = useState(false);
+  const [tenantSavedMsg, setTenantSavedMsg] = useState(false);
+
+  const [newStationName, setNewStationName] = useState("");
+  const [addingStation, setAddingStation] = useState(false);
+
+  const [newServiceName, setNewServiceName] = useState("");
+  const [newServiceDuration, setNewServiceDuration] = useState(30);
+  const [newServicePrice, setNewServicePrice] = useState("");
+  const [newServiceDepositMode, setNewServiceDepositMode] = useState("inherit");
+  const [newServiceDepositAmount, setNewServiceDepositAmount] = useState("");
+  const [addingService, setAddingService] = useState(false);
+
+  const [editingServiceId, setEditingServiceId] = useState(null);
+  const [editServiceForm, setEditServiceForm] = useState({
+    name: "",
+    duration_minutes: 30,
+    price: 0,
+    deposit_mode: "inherit",
+    deposit_amount: "",
+  });
+
+  const [errorMsg, setErrorMsg] = useState(null);
+  const [schedules, setSchedules] = useState([]);
+  const [savingSchedules, setSavingSchedules] = useState(false);
+
+  const [editingStationId, setEditingStationId] = useState(null);
+  const [editStationName, setEditStationName] = useState("");
+  const [savingStationId, setSavingStationId] = useState(null);
+  const [deleteStationConfirm, setDeleteStationConfirm] = useState(null);
+  const [deleteStationError, setDeleteStationError] = useState(null);
+  const [deletingStation, setDeletingStation] = useState(false);
+
+  const subscriptionActive = tenant?.subscription_status === "active";
+
+  useEffect(() => {
+    async function loadSettings() {
+      setLoading(true);
+      setErrorMsg(null);
+
+      try {
+        const {
+          data: { user },
+          error: authErr,
+        } = await supabase.auth.getUser();
+
+        if (authErr || !user) {
+          navigate("/login", { replace: true });
+          return;
+        }
+
+        const { data: tenantData, error: tenantErr } = await supabase
+          .from("tenants")
+          .select("*")
+          .eq("user_id", user.id)
+          .single();
+
+        if (tenantErr || !tenantData) {
+          throw new Error("No se encontró el comercio.");
+        }
+
+        const [stRes, srvRes, schRes] = await Promise.all([
+          supabase
+            .from("stations")
+            .select("*")
+            .eq("tenant_id", tenantData.id)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("services")
+            .select("*")
+            .eq("tenant_id", tenantData.id)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("schedules")
+            .select("*")
+            .eq("tenant_id", tenantData.id),
+        ]);
+
+        setTenant(tenantData);
+        setBusinessName(tenantData.business_name);
+        setSlug(tenantData.slug);
+        setPhone(tenantData.phone ?? "");
+        setTimezone(tenantData.timezone || "America/Argentina/Buenos_Aires");
+        setBookingWindowDays(Number(tenantData.booking_window_days) || 14);
+        setAddress(tenantData.address ?? "");
+        setLogoUrl(tenantData.logo_url ?? "");
+        setNotifyEmail(tenantData.notify_email ?? "");
+        setAskClientEmail(tenantData.ask_client_email !== false);
+        setAllowStationChoice(Boolean(tenantData.allow_station_choice));
+        setRequireDeposit(Boolean(tenantData.require_deposit));
+        setDefaultDepositAmount(
+          tenantData.default_deposit_amount ? String(tenantData.default_deposit_amount) : ""
+        );
+
+        setStations(stRes.data ?? []);
+        setServices(srvRes.data ?? []);
+        setSchedules(schRes.data ?? []);
+      } catch (err) {
+        setErrorMsg(err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadSettings();
+  }, [navigate]);
+
+  async function handleSaveTenant(e) {
+    e.preventDefault();
+    if (!tenant || !businessName.trim() || !slug.trim()) return;
+
+    setSavingTenant(true);
+    setErrorMsg(null);
+    setTenantSavedMsg(false);
+
+    const cleanSlug = slug
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+    if (RESERVED_SLUGS.includes(cleanSlug) || cleanSlug.length < 3) {
+      setSavingTenant(false);
+      setErrorMsg(
+        "Ese enlace no está permitido. Usá al menos 3 caracteres y evitá nombres reservados (login, admin, etc.)."
+      );
+      return;
+    }
+
+    const parsedDefaultDeposit = requireDeposit
+      ? Math.max(0, Number(defaultDepositAmount) || 0)
+      : 0;
+
+    const parsedBookingWindow = Math.min(60, Math.max(7, Number(bookingWindowDays) || 14));
+
+    const { data, error } = await supabase
+      .from("tenants")
+      .update({
+        business_name: businessName.trim(),
+        slug: cleanSlug,
+        phone: phone.trim() || null,
+        timezone,
+        booking_window_days: parsedBookingWindow,
+        address: address.trim() || null,
+        logo_url: logoUrl.trim() || null,
+        notify_email: notifyEmail.trim() || null,
+        ask_client_email: askClientEmail,
+        allow_station_choice: allowStationChoice,
+        require_deposit: requireDeposit,
+        default_deposit_amount: parsedDefaultDeposit,
+      })
+      .eq("id", tenant.id)
+      .select()
+      .single();
+
+    setSavingTenant(false);
+
+    if (error) {
+      setErrorMsg(
+        error.code === "23505"
+          ? "Ese enlace (slug) ya está en uso por otro comercio."
+          : "No se pudieron guardar los cambios."
+      );
+      return;
+    }
+
+    setTenant(data);
+    setSlug(data.slug);
+    setTimezone(data.timezone || timezone);
+    setBookingWindowDays(Number(data.booking_window_days) || parsedBookingWindow);
+    setAddress(data.address ?? "");
+    setLogoUrl(data.logo_url ?? "");
+    setNotifyEmail(data.notify_email ?? "");
+    setAskClientEmail(data.ask_client_email !== false);
+    setDefaultDepositAmount(
+      data.default_deposit_amount ? String(data.default_deposit_amount) : ""
+    );
+    setTenantSavedMsg(true);
+    setTimeout(() => setTenantSavedMsg(false), 2500);
+  }
+
+  async function handleAddStation(e) {
+    e.preventDefault();
+    if (!tenant || !newStationName.trim()) return;
+
+    setAddingStation(true);
+    setErrorMsg(null);
+
+    const { data, error } = await supabase
+      .from("stations")
+      .insert([
+        {
+          tenant_id: tenant.id,
+          name: newStationName.trim(),
+          is_active: true,
+        },
+      ])
+      .select()
+      .single();
+
+    setAddingStation(false);
+
+    if (error) {
+      setErrorMsg("No se pudo agregar la estación.");
+      return;
+    }
+
+    setStations((prev) => [...prev, data]);
+    setNewStationName("");
+  }
+
+  function startEditingStation(station) {
+    setErrorMsg(null);
+    setEditingStationId(station.id);
+    setEditStationName(station.name);
+  }
+
+  function cancelEditingStation() {
+    setEditingStationId(null);
+    setEditStationName("");
+  }
+
+  async function handleSaveStationEdit(stationId) {
+    if (!editStationName.trim()) {
+      setErrorMsg("El nombre del puesto no puede estar vacío.");
+      return;
+    }
+
+    setSavingStationId(stationId);
+    setErrorMsg(null);
+
+    try {
+      const updated = await updateStationName(stationId, editStationName);
+      setStations((prev) =>
+        prev.map((s) => (s.id === stationId ? { ...s, ...updated } : s))
+      );
+      setEditingStationId(null);
+      setEditStationName("");
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setSavingStationId(null);
+    }
+  }
+
+  async function handleToggleStation(station) {
+    const activeCount = stations.filter((s) => s.is_active).length;
+    if (station.is_active && activeCount <= 1) {
+      setErrorMsg("Debe quedar al menos 1 estación activa en el local.");
+      return;
+    }
+
+    setErrorMsg(null);
+    const nextState = !station.is_active;
+
+    const { error } = await supabase
+      .from("stations")
+      .update({ is_active: nextState })
+      .eq("id", station.id);
+
+    if (error) {
+      setErrorMsg("No se pudo actualizar el estado de la estación.");
+      return;
+    }
+
+    setStations((prev) =>
+      prev.map((s) => (s.id === station.id ? { ...s, is_active: nextState } : s))
+    );
+  }
+
+  async function requestDeleteStation(station) {
+    setErrorMsg(null);
+    if (stations.length <= 1) {
+      setErrorMsg("Debe quedar al menos 1 puesto en el local.");
+      return;
+    }
+
+    const { count, error } = await supabase
+      .from("appointments")
+      .select("id", { count: "exact", head: true })
+      .eq("station_id", station.id);
+
+    if (error) {
+      setErrorMsg("No se pudo verificar los turnos del puesto.");
+      return;
+    }
+
+    const others = stations.filter((s) => s.id !== station.id);
+    setDeleteStationError(null);
+    setDeleteStationConfirm({
+      station,
+      appointmentCount: count ?? 0,
+      mode: (count ?? 0) > 0 ? "reassign" : "delete",
+      targetStationId: others.find((s) => s.is_active)?.id || others[0]?.id || "",
+    });
+  }
+
+  async function confirmDeleteStation() {
+    if (!deleteStationConfirm) return;
+
+    const hasAppts = deleteStationConfirm.appointmentCount > 0;
+    const reassign =
+      hasAppts && deleteStationConfirm.mode === "reassign";
+
+    if (reassign && !deleteStationConfirm.targetStationId) {
+      setDeleteStationError("Elegí un puesto destino para reasignar los turnos.");
+      return;
+    }
+
+    setDeletingStation(true);
+    setDeleteStationError(null);
+    try {
+      const { data, error } = await supabase.rpc("delete_station", {
+        p_station_id: deleteStationConfirm.station.id,
+        p_confirm_delete_appointments: !reassign,
+        p_reassign_to_station_id: reassign
+          ? deleteStationConfirm.targetStationId
+          : null,
+      });
+      if (error) {
+        throw new Error(
+          error.message?.includes("delete_station") || error.message?.includes("function")
+            ? "No se pudo eliminar. ¿Reaplicaste la migración 20261203c_delete_station?"
+            : error.message || "No se pudo eliminar el puesto."
+        );
+      }
+      if (!data?.ok) {
+        if (data?.error === "last_station") {
+          throw new Error("Debe quedar al menos 1 puesto en el local.");
+        }
+        if (data?.error === "not_found") {
+          throw new Error("Ese puesto ya no existe.");
+        }
+        if (data?.error === "invalid_target" || data?.error === "same_station") {
+          throw new Error("El puesto destino no es válido.");
+        }
+        if (data?.error === "overlaps") {
+          throw new Error(
+            `No se puede reasignar: ${data.overlap_count} turno${
+              data.overlap_count === 1 ? "" : "s"
+            } se solapa(n) con el puesto destino. Elegí otro puesto o borrá los turnos.`
+          );
+        }
+        throw new Error("No se pudo eliminar el puesto.");
+      }
+
+      const deletedId = deleteStationConfirm.station.id;
+      setStations((prev) => prev.filter((s) => s.id !== deletedId));
+      setSchedules((prev) =>
+        prev.filter((s) => s.station_id !== deletedId)
+      );
+      setDeleteStationConfirm(null);
+      setDeleteStationError(null);
+    } catch (err) {
+      setDeleteStationError(err.message || "No se pudo eliminar el puesto.");
+    } finally {
+      setDeletingStation(false);
+    }
+  }
+
+  async function handleAddService(e) {
+    e.preventDefault();
+    if (!tenant || !newServiceName.trim()) return;
+
+    setAddingService(true);
+    setErrorMsg(null);
+
+    const parsedDeposit =
+      newServiceDepositMode === "false"
+        ? 0
+        : Math.max(0, Number(newServiceDepositAmount) || 0);
+
+    const { data, error } = await supabase
+      .from("services")
+      .insert([
+        {
+          tenant_id: tenant.id,
+          name: newServiceName.trim(),
+          duration_minutes: Number(newServiceDuration) || 30,
+          price: Number(newServicePrice) || 0,
+          require_deposit: depositBoolFromMode(newServiceDepositMode),
+          deposit_amount: parsedDeposit,
+          is_active: true,
+        },
+      ])
+      .select()
+      .single();
+
+    setAddingService(false);
+
+    if (error) {
+      setErrorMsg("No se pudo crear el servicio.");
+      return;
+    }
+
+    setServices((prev) => [...prev, data]);
+    setNewServiceName("");
+    setNewServiceDuration(30);
+    setNewServicePrice("");
+    setNewServiceDepositMode("inherit");
+    setNewServiceDepositAmount("");
+  }
+
+  function startEditingService(service) {
+    setEditingServiceId(service.id);
+    setEditServiceForm({
+      name: service.name,
+      duration_minutes: service.duration_minutes,
+      price: service.price,
+      deposit_mode: depositModeFromBool(service.require_deposit),
+      deposit_amount: service.deposit_amount ? String(service.deposit_amount) : "",
+    });
+  }
+
+  async function handleSaveServiceEdit(serviceId) {
+    if (!editServiceForm.name.trim()) return;
+    setErrorMsg(null);
+
+    const parsedDeposit =
+      editServiceForm.deposit_mode === "false"
+        ? 0
+        : Math.max(0, Number(editServiceForm.deposit_amount) || 0);
+
+    const { data, error } = await supabase
+      .from("services")
+      .update({
+        name: editServiceForm.name.trim(),
+        duration_minutes: Number(editServiceForm.duration_minutes) || 30,
+        price: Number(editServiceForm.price) || 0,
+        require_deposit: depositBoolFromMode(editServiceForm.deposit_mode),
+        deposit_amount: parsedDeposit,
+      })
+      .eq("id", serviceId)
+      .select()
+      .single();
+
+    if (error) {
+      setErrorMsg("No se pudo actualizar el servicio.");
+      return;
+    }
+
+    setServices((prev) => prev.map((s) => (s.id === serviceId ? data : s)));
+    setEditingServiceId(null);
+  }
+
+  async function handleToggleService(service) {
+    const activeCount = services.filter((s) => s.is_active).length;
+    if (service.is_active && activeCount <= 1) {
+      setErrorMsg("Debe quedar al menos 1 servicio activo.");
+      return;
+    }
+
+    setErrorMsg(null);
+    const nextState = !service.is_active;
+
+    const { error } = await supabase
+      .from("services")
+      .update({ is_active: nextState })
+      .eq("id", service.id);
+
+    if (error) {
+      setErrorMsg("No se pudo cambiar el estado del servicio.");
+      return;
+    }
+
+    setServices((prev) =>
+      prev.map((s) => (s.id === service.id ? { ...s, is_active: nextState } : s))
+    );
+  }
+
+  async function handleSaveSchedules(targetStationId, activeBlocks) {
+    if (!tenant) return;
+    setSavingSchedules(true);
+    setErrorMsg(null);
+
+    try {
+      let deleteQuery = supabase
+        .from("schedules")
+        .delete()
+        .eq("tenant_id", tenant.id);
+
+      deleteQuery =
+        targetStationId === "general"
+          ? deleteQuery.is("station_id", null)
+          : deleteQuery.eq("station_id", targetStationId);
+
+      const { error: delErr } = await deleteQuery;
+      if (delErr) throw new Error("No se pudieron limpiar los horarios anteriores.");
+
+      let inserted = [];
+      if (activeBlocks.length > 0) {
+        const rowsToInsert = activeBlocks.map((b) => ({
+          ...b,
+          tenant_id: tenant.id,
+        }));
+        const { data, error: insErr } = await supabase
+          .from("schedules")
+          .insert(rowsToInsert)
+          .select();
+        if (insErr) throw new Error("No se pudieron guardar los nuevos horarios.");
+        inserted = data ?? [];
+      }
+
+      setSchedules((prev) => {
+        const remaining = prev.filter((s) =>
+          targetStationId === "general" ? s.station_id !== null : s.station_id !== targetStationId
+        );
+        return [...remaining, ...inserted];
+      });
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setSavingSchedules(false);
+    }
+  }
+
+  function renderServiceDepositLabel(service) {
+    const mode = depositModeFromBool(service.require_deposit);
+    const svcAmount = Number(service.deposit_amount ?? 0);
+    const baseAmount = Number(defaultDepositAmount ?? 0);
+
+    if (mode === "false") {
+      return "Sin seña";
+    }
+
+    if (mode === "true") {
+      const effective = svcAmount > 0 ? svcAmount : baseAmount;
+      return effective > 0
+        ? `Seña: $${effective.toLocaleString("es-AR")}`
+        : "Requiere seña (definir monto)";
+    }
+
+    if (!requireDeposit) {
+      return "Hereda (sin seña)";
+    }
+
+    const effective = svcAmount > 0 ? svcAmount : baseAmount;
+    return effective > 0
+      ? `Seña heredada: $${effective.toLocaleString("es-AR")}`
+      : "Hereda (sin monto)";
+  }
+
+  if (loading) {
+    return (
+      <div
+        className="min-h-screen bg-bg text-muted flex flex-col items-center justify-center gap-3 text-sm"
+        role="status"
+        aria-label="Cargando configuración"
+      >
+        <Spinner className="h-6 w-6 text-accent" />
+        Cargando configuración...
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-bg text-fg pb-14">
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5">
+          <div className="flex items-center gap-3">
+            <Link
+              to="/admin"
+              className="rounded-xl border border-line bg-bg p-2 text-muted hover:border-accent hover:text-accent-text transition"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <div>
+              <h1 className="text-base font-semibold text-fg">Configuración del comercio</h1>
+              <p className="text-xs text-muted">
+                Estaciones, servicios, señas y preferencias de reserva
+              </p>
+            </div>
+          </div>
+
+          {tenant && (
+            <div className="flex flex-col items-end gap-1">
+              <span
+                className={`rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${
+                  subscriptionActive
+                    ? "bg-ok-soft text-ok"
+                    : "bg-warn-soft text-warn"
+                }`}
+              >
+                {tenant.subscription_plan || "—"} · {tenant.subscription_status || "—"}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <nav
+          className="mx-auto flex max-w-4xl gap-1 overflow-x-auto px-4 pb-3"
+          aria-label="Secciones de configuración"
+        >
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => selectTab(id)}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                tab === id
+                  ? "bg-accent text-accent-fg"
+                  : "border border-line bg-bg text-muted hover:text-fg"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {label}
+            </button>
+          ))}
+        </nav>
+      </header>
+
+      <main className="mx-auto max-w-4xl px-4 pt-6 space-y-6">
+        {errorMsg && (
+          <div className="rounded-xl border border-line bg-bad-soft p-3.5 text-xs text-bad">
+            {errorMsg}
+          </div>
+        )}
+
+        {!subscriptionActive && tenant && (
+          <div className="rounded-xl border border-line bg-warn-soft p-3.5 text-xs text-warn">
+            Tu suscripción no está activa. La página pública de reservas permanece oculta hasta que
+            regularices el plan.
+          </div>
+        )}
+
+        {tab === "comercio" && (
+          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
+            <div className="flex items-center gap-2 text-fg">
+              <Store className="h-4 w-4 text-accent-text" />
+              <h2 className="text-sm font-semibold">Datos generales, reservas y señas</h2>
+            </div>
+
+            <form onSubmit={handleSaveTenant} className="space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="settings-business-name" className="mb-1 block text-xs text-muted">
+                    Nombre comercial
+                  </label>
+                  <input
+                    id="settings-business-name"
+                    type="text"
+                    required
+                    value={businessName}
+                    onChange={(e) => setBusinessName(e.target.value)}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="settings-slug" className="mb-1 block text-xs text-muted">
+                    Enlace público (slug)
+                  </label>
+                  <div className="flex items-center rounded-xl border border-line bg-bg px-3 py-2 text-sm">
+                    <span className="text-muted select-none">/</span>
+                    <input
+                      id="settings-slug"
+                      type="text"
+                      required
+                      value={slug}
+                      onChange={(e) => setSlug(e.target.value)}
+                      className="w-full bg-transparent text-fg focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="settings-phone" className="mb-1 block text-xs text-muted">
+                    WhatsApp del negocio
+                  </label>
+                  <input
+                    id="settings-phone"
+                    type="tel"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className={INPUT_CLASS}
+                    placeholder="Ej. 261 555 1234"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="settings-address" className="mb-1 block text-xs text-muted">
+                    Dirección (opcional)
+                  </label>
+                  <input
+                    id="settings-address"
+                    type="text"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className={INPUT_CLASS}
+                    placeholder="Calle 123, Ciudad"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="settings-logo" className="mb-1 block text-xs text-muted">
+                  URL del logo (opcional)
+                </label>
+                <input
+                  id="settings-logo"
+                  type="url"
+                  value={logoUrl}
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                  className={INPUT_CLASS}
+                  placeholder="https://…"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="settings-notify-email" className="mb-1 block text-xs text-muted">
+                  Email de notificaciones del local
+                </label>
+                <input
+                  id="settings-notify-email"
+                  type="email"
+                  value={notifyEmail}
+                  onChange={(e) => setNotifyEmail(e.target.value)}
+                  className={INPUT_CLASS}
+                  placeholder="dueño@comercio.com"
+                />
+                <p className="mt-1 text-[11px] text-muted">
+                  Recibís copia (BCC) de confirmaciones y recordatorios enviados a clientes.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-bg p-3.5">
+                <div>
+                  <p className="text-sm font-medium text-fg">Pedir email en la reserva pública</p>
+                  <p className="text-xs text-muted">
+                    Campo opcional para enviar confirmación y recordatorio automático.
+                  </p>
+                </div>
+                <Switch
+                  id="switch-ask-email"
+                  checked={askClientEmail}
+                  onChange={setAskClientEmail}
+                />
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="settings-timezone" className="mb-1 block text-xs text-muted">
+                    Zona horaria
+                  </label>
+                  <select
+                    id="settings-timezone"
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                    className={INPUT_CLASS}
+                  >
+                    {TIMEZONE_OPTIONS.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz.replace(/_/g, " ")}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="settings-booking-window" className="mb-1 block text-xs text-muted">
+                    Ventana de reservas (días)
+                  </label>
+                  <input
+                    id="settings-booking-window"
+                    type="number"
+                    min={7}
+                    max={60}
+                    value={bookingWindowDays}
+                    onChange={(e) => setBookingWindowDays(e.target.value)}
+                    className={INPUT_CLASS}
+                  />
+                  <p className="mt-1 text-[11px] text-muted">Entre 7 y 60 días hacia adelante.</p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-bg p-3.5">
+                <div>
+                  <p className="text-sm font-medium text-fg">Permitir elegir profesional o estación</p>
+                  <p className="text-xs text-muted">
+                    Si está desactivado, el sistema asigna automáticamente el primer puesto libre en
+                    el horario elegido.
+                  </p>
+                </div>
+                <Switch
+                  id="switch-station-choice"
+                  checked={allowStationChoice}
+                  onChange={setAllowStationChoice}
+                />
+              </div>
+
+              <div className="rounded-xl border border-line bg-bg p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-fg">Pedir seña para confirmar turnos</p>
+                    <p className="text-xs text-muted">
+                      Define la regla general del local. Cada servicio puede heredarla, cambiar el
+                      monto o quedar sin seña.
+                    </p>
+                  </div>
+                  <Switch
+                    id="switch-require-deposit"
+                    checked={requireDeposit}
+                    onChange={setRequireDeposit}
+                  />
+                </div>
+
+                {requireDeposit && (
+                  <div className="max-w-xs space-y-1 pt-1">
+                    <label htmlFor="settings-default-deposit" className="block text-xs text-muted">
+                      Monto de seña por defecto ($)
+                    </label>
+                    <input
+                      id="settings-default-deposit"
+                      type="number"
+                      min="0"
+                      step="100"
+                      placeholder="Ej. 5000"
+                      value={defaultDepositAmount}
+                      onChange={(e) => setDefaultDepositAmount(e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-3">
+                {tenantSavedMsg && (
+                  <span className="inline-flex items-center gap-1 text-xs text-ok">
+                    <Check className="h-3.5 w-3.5" />
+                    Cambios guardados
+                  </span>
+                )}
+                <button type="submit" disabled={savingTenant} className={`${PRIMARY_BTN} text-xs py-2`}>
+                  <Save className="h-3.5 w-3.5" />
+                  {savingTenant ? "Guardando..." : "Guardar cambios"}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {tab === "puestos" && (
+          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-fg">
+                <Users className="h-4 w-4 text-accent-text" />
+                <h2 className="text-sm font-semibold">Estaciones / Profesionales</h2>
+              </div>
+              <span className="text-xs text-muted">
+                {stations.filter((s) => s.is_active).length} activa(s)
+              </span>
+            </div>
+
+            <form onSubmit={handleAddStation} className="flex gap-2">
+              <input
+                id="new-station-name"
+                type="text"
+                placeholder="Ej. Sillón 2 - Matías"
+                value={newStationName}
+                onChange={(e) => setNewStationName(e.target.value)}
+                className={`${INPUT_CLASS} flex-1`}
+                aria-label="Nombre del nuevo puesto"
+              />
+              <button
+                type="submit"
+                disabled={addingStation || !newStationName.trim()}
+                className={`${PRIMARY_BTN} shrink-0 text-xs py-2`}
+              >
+                <Plus className="h-4 w-4" />
+                Agregar
+              </button>
+            </form>
+
+            <div className="divide-y divide-line rounded-xl border border-line bg-bg">
+              {stations.map((station) => {
+                const isEditing = editingStationId === station.id;
+                const isSaving = savingStationId === station.id;
+
+                return (
+                  <div
+                    key={station.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                  >
+                    {isEditing ? (
+                      <div className="flex flex-1 items-center gap-2">
+                        <input
+                          type="text"
+                          value={editStationName}
+                          disabled={isSaving}
+                          autoFocus
+                          onChange={(e) => setEditStationName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleSaveStationEdit(station.id);
+                            }
+                            if (e.key === "Escape") {
+                              cancelEditingStation();
+                            }
+                          }}
+                          className="flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => handleSaveStationEdit(station.id)}
+                          className="rounded-lg bg-ok p-1.5 text-accent-fg disabled:opacity-50"
+                          title="Guardar nombre"
+                        >
+                          <Check className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={cancelEditingStation}
+                          className="rounded-lg border border-line p-1.5 text-muted hover:text-fg disabled:opacity-50"
+                          title="Cancelar"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              station.is_active ? "bg-ok" : "bg-muted"
+                            }`}
+                          />
+                          <span
+                            className={`text-sm font-medium ${
+                              station.is_active ? "text-fg" : "text-muted line-through"
+                            }`}
+                          >
+                            {station.name}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => startEditingStation(station)}
+                            className="rounded-lg border border-line p-1.5 text-muted hover:border-accent hover:text-accent-text transition"
+                            title="Editar puesto"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStation(station)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                              station.is_active
+                                ? "border-line text-muted hover:border-bad hover:text-bad"
+                                : "border-line bg-ok-soft text-ok"
+                            }`}
+                          >
+                            <Power className="h-3.5 w-3.5" />
+                            {station.is_active ? "Desactivar" : "Activar"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestDeleteStation(station)}
+                            disabled={stations.length <= 1}
+                            className="rounded-lg border border-line p-1.5 text-muted transition hover:border-bad hover:text-bad disabled:cursor-not-allowed disabled:opacity-40"
+                            title={
+                              stations.length <= 1
+                                ? "Debe quedar al menos 1 puesto"
+                                : "Eliminar puesto"
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {tab === "servicios" && (
+          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
+            <div className="flex items-center gap-2 text-fg">
+              <Scissors className="h-4 w-4 text-accent-text" />
+              <h2 className="text-sm font-semibold">Servicios, precios y señas</h2>
+            </div>
+
+            <form onSubmit={handleAddService} className="space-y-2.5">
+              <div className="grid gap-2 sm:grid-cols-[1fr_110px_120px]">
+                <input
+                  type="text"
+                  placeholder="Nombre (ej. Corte clásico)"
+                  value={newServiceName}
+                  onChange={(e) => setNewServiceName(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+                <select
+                  value={newServiceDuration}
+                  onChange={(e) => setNewServiceDuration(Number(e.target.value))}
+                  className={INPUT_CLASS}
+                >
+                  {[15, 30, 45, 60, 75, 90, 120].map((min) => (
+                    <option key={min} value={min}>
+                      {min} min
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  placeholder="Precio ($)"
+                  value={newServicePrice}
+                  onChange={(e) => setNewServicePrice(e.target.value)}
+                  className={INPUT_CLASS}
+                />
+              </div>
+
+              <div className="grid gap-2 sm:grid-cols-[1fr_160px_auto]">
+                <select
+                  value={newServiceDepositMode}
+                  onChange={(e) => setNewServiceDepositMode(e.target.value)}
+                  className={INPUT_CLASS}
+                >
+                  <option value="inherit">Seña: Heredar del comercio</option>
+                  <option value="true">Seña: Exigir en este servicio</option>
+                  <option value="false">Seña: No pedir en este servicio</option>
+                </select>
+
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  disabled={newServiceDepositMode === "false"}
+                  placeholder="Monto seña ($)"
+                  value={newServiceDepositAmount}
+                  onChange={(e) => setNewServiceDepositAmount(e.target.value)}
+                  className={`${INPUT_CLASS} disabled:opacity-50`}
+                />
+
+                <button
+                  type="submit"
+                  disabled={addingService || !newServiceName.trim()}
+                  className={`${PRIMARY_BTN} text-xs py-2`}
+                >
+                  <Plus className="h-4 w-4" />
+                  Agregar
+                </button>
+              </div>
+            </form>
+
+            <div className="divide-y divide-line rounded-xl border border-line bg-bg">
+              {services.map((service) => {
+                const isEditing = editingServiceId === service.id;
+
+                return (
+                  <div key={service.id} className="px-4 py-3">
+                    {isEditing ? (
+                      <div className="space-y-2">
+                        <div className="grid gap-2 sm:grid-cols-[1fr_110px_120px] items-center">
+                          <input
+                            type="text"
+                            value={editServiceForm.name}
+                            onChange={(e) =>
+                              setEditServiceForm((f) => ({ ...f, name: e.target.value }))
+                            }
+                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
+                          />
+                          <select
+                            value={editServiceForm.duration_minutes}
+                            onChange={(e) =>
+                              setEditServiceForm((f) => ({
+                                ...f,
+                                duration_minutes: Number(e.target.value),
+                              }))
+                            }
+                            className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg focus:border-accent focus:outline-none"
+                          >
+                            {[15, 30, 45, 60, 75, 90, 120].map((min) => (
+                              <option key={min} value={min}>
+                                {min} min
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            min="0"
+                            value={editServiceForm.price}
+                            onChange={(e) =>
+                              setEditServiceForm((f) => ({ ...f, price: e.target.value }))
+                            }
+                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="grid gap-2 sm:grid-cols-[1fr_160px_auto] items-center">
+                          <select
+                            value={editServiceForm.deposit_mode}
+                            onChange={(e) =>
+                              setEditServiceForm((f) => ({
+                                ...f,
+                                deposit_mode: e.target.value,
+                              }))
+                            }
+                            className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
+                          >
+                            <option value="inherit">Seña: Heredar del comercio</option>
+                            <option value="true">Seña: Exigir en este servicio</option>
+                            <option value="false">Seña: No pedir en este servicio</option>
+                          </select>
+
+                          <input
+                            type="number"
+                            min="0"
+                            step="100"
+                            disabled={editServiceForm.deposit_mode === "false"}
+                            placeholder="Monto seña ($)"
+                            value={editServiceForm.deposit_amount}
+                            onChange={(e) =>
+                              setEditServiceForm((f) => ({
+                                ...f,
+                                deposit_amount: e.target.value,
+                              }))
+                            }
+                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg placeholder:text-muted/70 disabled:opacity-50"
+                          />
+
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSaveServiceEdit(service.id)}
+                              className="rounded-lg bg-ok p-1.5 text-accent-fg"
+                              title="Guardar"
+                            >
+                              <Check className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingServiceId(null)}
+                              className="rounded-lg border border-line p-1.5 text-muted hover:text-fg"
+                              title="Cancelar"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p
+                            className={`text-sm font-medium ${
+                              service.is_active ? "text-fg" : "text-muted line-through"
+                            }`}
+                          >
+                            {service.name}
+                          </p>
+                          <p className="text-xs text-muted">
+                            {service.duration_minutes} min • $
+                            {Number(service.price).toLocaleString("es-AR")} •{" "}
+                            <span className="text-accent-text">
+                              {renderServiceDepositLabel(service)}
+                            </span>
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => startEditingService(service)}
+                            className="rounded-lg border border-line p-1.5 text-muted hover:border-accent hover:text-accent-text transition"
+                            title="Editar servicio"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleService(service)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                              service.is_active
+                                ? "border-line text-muted hover:border-bad hover:text-bad"
+                                : "border-line bg-ok-soft text-ok"
+                            }`}
+                          >
+                            <Power className="h-3.5 w-3.5" />
+                            {service.is_active ? "Desactivar" : "Activar"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {tab === "horarios" && (
+          <ScheduleEditor
+            stations={stations}
+            schedules={schedules}
+            onSaveSchedules={handleSaveSchedules}
+            saving={savingSchedules}
+          />
+        )}
+      </main>
+
+      <ConfirmDialog
+        open={Boolean(deleteStationConfirm)}
+        loading={deletingStation}
+        danger={
+          !deleteStationConfirm?.appointmentCount ||
+          deleteStationConfirm?.mode === "delete"
+        }
+        title={
+          deleteStationConfirm
+            ? `¿Eliminar «${deleteStationConfirm.station.name}»?`
+            : "¿Eliminar puesto?"
+        }
+        description={
+          deleteStationConfirm?.appointmentCount > 0
+            ? `Este puesto tiene ${deleteStationConfirm.appointmentCount} turno${
+                deleteStationConfirm.appointmentCount === 1 ? "" : "s"
+              }. Elegí qué hacer con ellos.`
+            : "No tiene turnos asociados. Se eliminará el puesto y sus horarios. Esta acción no se puede deshacer."
+        }
+        confirmLabel={
+          deleteStationConfirm?.appointmentCount > 0
+            ? deleteStationConfirm.mode === "reassign"
+              ? "Reasignar y eliminar puesto"
+              : "Eliminar puesto y turnos"
+            : "Sí, eliminar puesto"
+        }
+        cancelLabel="Volver"
+        onConfirm={confirmDeleteStation}
+        onCancel={() => {
+          if (deletingStation) return;
+          setDeleteStationConfirm(null);
+          setDeleteStationError(null);
+        }}
+      >
+        {deleteStationConfirm?.appointmentCount > 0 && (
+          <div className="space-y-3">
+            <fieldset className="space-y-2">
+              <legend className="sr-only">Destino de los turnos</legend>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-bg px-3 py-2.5 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/40">
+                <input
+                  type="radio"
+                  name="delete-station-mode"
+                  className="mt-0.5"
+                  checked={deleteStationConfirm.mode === "reassign"}
+                  disabled={deletingStation}
+                  onChange={() => {
+                    setDeleteStationError(null);
+                    setDeleteStationConfirm((prev) =>
+                      prev ? { ...prev, mode: "reassign" } : prev
+                    );
+                  }}
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-fg">
+                    Reasignar a otro puesto
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted">
+                    Los turnos pasan al puesto que elijas.
+                  </span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-bg px-3 py-2.5 has-[:checked]:border-bad/50 has-[:checked]:bg-bad-soft/30">
+                <input
+                  type="radio"
+                  name="delete-station-mode"
+                  className="mt-0.5"
+                  checked={deleteStationConfirm.mode === "delete"}
+                  disabled={deletingStation}
+                  onChange={() => {
+                    setDeleteStationError(null);
+                    setDeleteStationConfirm((prev) =>
+                      prev ? { ...prev, mode: "delete" } : prev
+                    );
+                  }}
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-fg">
+                    Eliminar todos los turnos
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted">
+                    Se borran pasados y futuros. No se puede deshacer.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
+
+            {deleteStationConfirm.mode === "reassign" && (
+              <div>
+                <label
+                  htmlFor="reassign-station"
+                  className="mb-1.5 block text-xs font-semibold text-fg"
+                >
+                  Puesto destino
+                </label>
+                <select
+                  id="reassign-station"
+                  value={deleteStationConfirm.targetStationId}
+                  disabled={deletingStation}
+                  onChange={(e) => {
+                    setDeleteStationError(null);
+                    setDeleteStationConfirm((prev) =>
+                      prev ? { ...prev, targetStationId: e.target.value } : prev
+                    );
+                  }}
+                  className="w-full rounded-xl border border-line bg-bg px-3 py-2.5 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-50"
+                >
+                  {stations
+                    .filter((s) => s.id !== deleteStationConfirm.station.id)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {!s.is_active ? " (inactivo)" : ""}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+        {deleteStationError && (
+          <p role="alert" className="rounded-xl border border-bad/40 bg-bad-soft px-3 py-2 text-xs text-fg">
+            {deleteStationError}
+          </p>
+        )}
+      </ConfirmDialog>
+    </div>
+  );
+}

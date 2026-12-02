@@ -1,0 +1,250 @@
+import { useEffect, useRef } from "react";
+import {
+  Check,
+  Clock3,
+  Mail,
+  MessageCircle,
+  Phone,
+  Scissors,
+  Trash2,
+  UserRound,
+  X,
+  CircleCheck,
+  RotateCcw,
+  MapPin,
+} from "lucide-react";
+import { formatLongDate } from "../../lib/dates";
+import { whatsappUrl } from "../../lib/format";
+import { getDepositBadge } from "./depositBadge";
+
+/**
+ * Modal para gestionar un turno desde vistas calendario (día / semana).
+ * Reutiliza las mismas acciones que la tarjeta de la vista por puestos.
+ */
+export function AppointmentDetailModal({
+  open,
+  app,
+  stationName,
+  markingPaid,
+  emailSending,
+  onClose,
+  onRemind,
+  onEmailRemind,
+  onMarkPaid,
+  onMarkRefund,
+  onCancel,
+}) {
+  const closeRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Solo enfocar al abrir; no en cada re-render (p.ej. al tipear Motivo en ConfirmDialog encima).
+  useEffect(() => {
+    if (!open) return;
+    closeRef.current?.focus();
+    const onKey = (e) => e.key === "Escape" && onCloseRef.current?.();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  if (!open || !app) return null;
+
+  const badge = getDepositBadge(app);
+  const hasPhone =
+    Boolean(app.client_phone) && app.client_phone !== "Sin teléfono";
+  const canRemind = hasPhone && Boolean(whatsappUrl(app.client_phone, "x"));
+  const canEmail = Boolean(app.client_email);
+  const emailSent = Boolean(app.email_reminder_sent_at);
+  const needsRefund = badge.key === "refund";
+  const isPaid = badge.key === "paid";
+  const hasDeposit = badge.key !== "none";
+  const start = String(app.start_time).slice(0, 5);
+  const end = String(app.end_time).slice(0, 5);
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="appt-detail-title"
+        className="pop-in flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl sm:rounded-3xl"
+      >
+        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
+              Detalle del turno
+            </p>
+            <h2
+              id="appt-detail-title"
+              className="mt-0.5 truncate text-base font-extrabold text-fg"
+            >
+              {app.client_name}
+            </h2>
+            <p className="mt-1 text-xs text-muted">{formatLongDate(app.date)}</p>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar"
+            className="rounded-xl border border-line p-2 text-muted transition hover:bg-surface-2 hover:text-fg"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </header>
+
+        <div className="space-y-4 px-5 py-5">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-line bg-bg/60 px-3 py-3">
+              <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
+                <Clock3 className="h-3 w-3" aria-hidden />
+                Horario
+              </p>
+              <p className="mt-1 text-sm font-extrabold tabular-nums text-fg">
+                {start} – {end}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-line bg-bg/60 px-3 py-3">
+              <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
+                <MapPin className="h-3 w-3" aria-hidden />
+                Puesto
+              </p>
+              <p className="mt-1 truncate text-sm font-extrabold text-fg">
+                {stationName || "—"}
+              </p>
+            </div>
+          </div>
+
+          {app.services?.name && (
+            <p className="flex items-center gap-2 text-sm text-fg">
+              <Scissors className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+              <span className="font-semibold">{app.services.name}</span>
+            </p>
+          )}
+
+          {hasPhone ? (
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <Phone className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="font-medium tabular-nums text-fg">{app.client_phone}</span>
+            </p>
+          ) : (
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <UserRound className="h-4 w-4 shrink-0" aria-hidden />
+              Sin teléfono
+            </p>
+          )}
+
+          {app.client_email && (
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <Mail className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="truncate font-medium text-fg">{app.client_email}</span>
+            </p>
+          )}
+
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-line px-3 py-3">
+            <span className="text-xs font-bold uppercase tracking-wider text-muted">
+              Seña
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${badge.cls}`}
+            >
+              {isPaid ? <CircleCheck className="h-3 w-3" aria-hidden /> : null}
+              {badge.label}
+            </span>
+          </div>
+        </div>
+
+        <footer className="space-y-2 border-t border-line px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              disabled={!canRemind}
+              onClick={() => onRemind?.(app)}
+              title={
+                canRemind
+                  ? app.reminder_sent
+                    ? "Reenviar recordatorio por WhatsApp"
+                    : "Enviar recordatorio por WhatsApp"
+                  : "Este turno no tiene un teléfono válido"
+              }
+              className={`inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                app.reminder_sent
+                  ? "border-ok/25 bg-ok-soft text-ok hover:border-ok/40"
+                  : "border-line bg-bg text-fg hover:bg-ok-soft hover:text-ok"
+              }`}
+            >
+              <MessageCircle className="h-4 w-4 shrink-0" aria-hidden />
+              {app.reminder_sent
+                ? "Reenviar recordatorio por WhatsApp"
+                : "Enviar recordatorio por WhatsApp"}
+            </button>
+
+            {onEmailRemind && (
+              <button
+                type="button"
+                disabled={!canEmail || emailSending}
+                onClick={() => onEmailRemind(app)}
+                title={
+                  canEmail
+                    ? emailSent
+                      ? "Reenviar recordatorio por email"
+                      : "Enviar recordatorio por email"
+                    : "Este turno no tiene email"
+                }
+                className={`inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition disabled:opacity-40 ${
+                  emailSent
+                    ? "border-ok/25 bg-ok-soft text-ok hover:border-ok/40"
+                    : "border-line bg-bg text-fg hover:border-accent/40 hover:bg-accent-soft hover:text-accent-text"
+                }`}
+              >
+                <Mail className="h-4 w-4 shrink-0" aria-hidden />
+                {emailSending
+                  ? "Enviando…"
+                  : emailSent
+                    ? "Reenviar recordatorio por email"
+                    : "Enviar recordatorio por email"}
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {needsRefund && (
+              <button
+                type="button"
+                onClick={() => onMarkRefund?.(app)}
+                className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-bad/25 bg-bad-soft px-3 py-2 text-xs font-bold text-bad"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden />
+                Seña devuelta
+              </button>
+            )}
+
+            {!isPaid && hasDeposit && !needsRefund && (
+              <button
+                type="button"
+                disabled={markingPaid}
+                onClick={() => onMarkPaid?.(app)}
+                className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-ok/25 bg-ok-soft px-3 py-2 text-xs font-bold text-ok disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" aria-hidden />
+                {markingPaid ? "Guardando…" : "Marcar paga"}
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onCancel?.(app)}
+            className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-bad/30 bg-bad-soft/50 px-3 py-2 text-xs font-bold text-bad transition hover:bg-bad-soft"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden />
+            Cancelar turno
+          </button>
+        </footer>
+      </section>
+    </div>
+  );
+}

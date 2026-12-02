@@ -1,0 +1,379 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { supabase } from "../../lib/supabase";
+import { buildIcsDataUrl } from "../../lib/calendar";
+
+const POLL_MS = 3000;
+const MAX_POLLS = 10;
+
+/** Estilos fijos claros: no dependen de tokens ni de prefers-color-scheme. */
+const page = {
+  minHeight: "100dvh",
+  margin: 0,
+  background: "#f6f6f4",
+  color: "#18181b",
+  fontFamily:
+    'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+};
+const card = {
+  maxWidth: 420,
+  margin: "0 auto",
+  padding: "28px 20px 40px",
+};
+const box = {
+  background: "#ffffff",
+  border: "1px solid #e2e0d9",
+  borderRadius: 20,
+  padding: 20,
+  boxShadow: "0 8px 30px rgba(0,0,0,0.04)",
+};
+const btnPrimary = {
+  display: "block",
+  width: "100%",
+  textAlign: "center",
+  background: "#fbbf24",
+  color: "#18181b",
+  fontWeight: 700,
+  fontSize: 14,
+  padding: "14px 16px",
+  borderRadius: 16,
+  border: "none",
+  textDecoration: "none",
+  cursor: "pointer",
+  boxSizing: "border-box",
+};
+const btnSecondary = {
+  ...btnPrimary,
+  background: "#ffffff",
+  border: "1px solid #e2e0d9",
+  marginTop: 10,
+};
+const muted = { color: "#5f5f68", fontSize: 14, lineHeight: 1.55, margin: 0 };
+const title = { fontSize: 22, fontWeight: 800, margin: "12px 0 8px", letterSpacing: "-0.02em" };
+
+function formatDay(iso) {
+  if (!iso) return "";
+  const [y, m, d] = String(iso).split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const txt = dt.toLocaleDateString("es-AR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  return txt.charAt(0).toUpperCase() + txt.slice(1);
+}
+
+function money(n) {
+  return Number(n ?? 0).toLocaleString("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    maximumFractionDigits: 0,
+  });
+}
+
+function Row({ label, value }) {
+  if (!value) return null;
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "space-between",
+        gap: 12,
+        padding: "12px 0",
+        borderBottom: "1px solid #f0efeb",
+        fontSize: 14,
+      }}
+    >
+      <span style={{ color: "#5f5f68" }}>{label}</span>
+      <span style={{ fontWeight: 700, textAlign: "right" }}>{value}</span>
+    </div>
+  );
+}
+
+/**
+ * Página dedicada al retorno de Mercado Pago (/pago).
+ * Tema claro hardcodeado para no verse afectada por el WebView oscuro de MP.
+ */
+export function PaymentResultPage() {
+  const [params] = useSearchParams();
+  const appointmentId =
+    params.get("appointmentId") || params.get("external_reference") || "";
+  const urlStatus = params.get("payment") || params.get("status") || "success";
+
+  const [info, setInfo] = useState(null);
+  const [polls, setPolls] = useState(0);
+  const [notFound, setNotFound] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+
+  // Forzar claro en el documento (por si el script de index no corrió)
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-theme", "light");
+    root.style.colorScheme = "only light";
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = "#f6f6f4";
+    document.title = "Estado de tu pago · Turnero";
+    return () => {
+      root.style.colorScheme = "";
+    };
+  }, []);
+
+  const fetchStatus = useCallback(async () => {
+    if (!appointmentId) {
+      setNotFound(true);
+      return null;
+    }
+    const { data, error } = await supabase.rpc("get_appointment_status", {
+      p_id: appointmentId,
+    });
+    if (error || !data) {
+      setNotFound(true);
+      return null;
+    }
+    setInfo(data);
+    setNotFound(false);
+    return data;
+  }, [appointmentId]);
+
+  useEffect(() => {
+    let active = true;
+    let timer;
+    let count = 0;
+    setPolls(0);
+
+    async function tick() {
+      const data = await fetchStatus();
+      if (!active || !data) return;
+      count += 1;
+      setPolls(count);
+      const waiting =
+        data.status === "pending_payment" && urlStatus !== "failure";
+      if (waiting && count < MAX_POLLS) timer = setTimeout(tick, POLL_MS);
+    }
+    tick();
+
+    const channel = appointmentId
+      ? supabase
+          .channel(`pay-page-${appointmentId}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "appointments",
+              filter: `id=eq.${appointmentId}`,
+            },
+            () => fetchStatus()
+          )
+          .subscribe()
+      : null;
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [fetchStatus, urlStatus, attempt, appointmentId]);
+
+  async function retryPayment() {
+    setRetrying(true);
+    try {
+      const { data, error } = await supabase.functions.invoke(
+        "create-deposit-preference",
+        { body: { appointmentId } }
+      );
+      if (error || !data?.initPoint) {
+        alert("No pudimos abrir Mercado Pago. Probá de nuevo en unos segundos.");
+        return;
+      }
+      window.location.assign(data.initPoint);
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  const bookAgainHref = info?.booking_slug ? `/${info.booking_slug}` : "/";
+
+  return (
+    <div style={page}>
+      <main style={card}>
+        {!appointmentId || notFound ? (
+          <div style={box}>
+            <div style={{ fontSize: 40, textAlign: "center" }}>⚠️</div>
+            <h1 style={{ ...title, textAlign: "center" }}>No encontramos tu reserva</h1>
+            <p style={{ ...muted, textAlign: "center" }}>
+              Si ya pagaste, escribile al local con el comprobante de Mercado Pago.
+            </p>
+            <Link to="/" style={{ ...btnPrimary, marginTop: 20 }}>
+              Ir al inicio
+            </Link>
+          </div>
+        ) : !info ? (
+          <div style={{ ...box, textAlign: "center", padding: 40 }}>
+            <div
+              style={{
+                width: 28,
+                height: 28,
+                margin: "0 auto 16px",
+                border: "3px solid #e2e0d9",
+                borderTopColor: "#fbbf24",
+                borderRadius: "50%",
+                animation: "spin 0.8s linear infinite",
+              }}
+            />
+            <p style={{ ...muted, fontWeight: 600 }}>Verificando tu pago…</p>
+            <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+          </div>
+        ) : info.status === "confirmed" &&
+          (info.payment_status === "paid" || info.payment_status === "not_required") ? (
+          <ConfirmedSummary info={info} bookAgainHref={bookAgainHref} />
+        ) : info.payment_status === "refund_needed" ? (
+          <div style={box}>
+            <div style={{ fontSize: 40, textAlign: "center" }}>⚠️</div>
+            <h1 style={{ ...title, textAlign: "center" }}>Pago recibido, horario ocupado</h1>
+            <p style={{ ...muted, textAlign: "center" }}>
+              Tu reserva venció antes de acreditarse. El local te devolverá la seña o te
+              reubicará.
+            </p>
+            <SummaryList info={info} />
+            <a href={bookAgainHref} style={{ ...btnPrimary, marginTop: 16 }}>
+              Elegir otro horario
+            </a>
+          </div>
+        ) : info.status === "cancelled" ? (
+          <div style={box}>
+            <div style={{ fontSize: 40, textAlign: "center" }}>⏳</div>
+            <h1 style={{ ...title, textAlign: "center" }}>La reserva venció</h1>
+            <p style={{ ...muted, textAlign: "center" }}>
+              Pasaron los 15 minutos sin acreditarse el pago y liberamos el horario.
+            </p>
+            <a href={bookAgainHref} style={{ ...btnPrimary, marginTop: 16 }}>
+              Elegir otro horario
+            </a>
+          </div>
+        ) : urlStatus === "failure" ? (
+          <div style={box}>
+            <div style={{ fontSize: 40, textAlign: "center" }}>❌</div>
+            <h1 style={{ ...title, textAlign: "center" }}>No se completó el pago</h1>
+            <p style={{ ...muted, textAlign: "center" }}>
+              Tu horario sigue reservado unos minutos. Podés intentar de nuevo.
+            </p>
+            <SummaryList info={info} />
+            <button
+              type="button"
+              disabled={retrying}
+              onClick={retryPayment}
+              style={{ ...btnPrimary, marginTop: 16, opacity: retrying ? 0.6 : 1 }}
+            >
+              {retrying ? "Abriendo…" : "Reintentar pago"}
+            </button>
+            <a href={bookAgainHref} style={btnSecondary}>
+              Elegir otro horario
+            </a>
+          </div>
+        ) : (
+          <div style={{ ...box, textAlign: "center" }}>
+            {polls < MAX_POLLS ? (
+              <div
+                style={{
+                  width: 28,
+                  height: 28,
+                  margin: "0 auto 16px",
+                  border: "3px solid #e2e0d9",
+                  borderTopColor: "#fbbf24",
+                  borderRadius: "50%",
+                  animation: "spin 0.8s linear infinite",
+                }}
+              />
+            ) : (
+              <div style={{ fontSize: 40 }}>⏳</div>
+            )}
+            <h1 style={title}>
+              {polls < MAX_POLLS ? "Confirmando tu pago…" : "Pago en proceso"}
+            </h1>
+            <p style={muted}>
+              {polls < MAX_POLLS
+                ? "Esto toma unos segundos. No cierres esta página."
+                : "Mercado Pago todavía no nos confirmó. Cuando se acredite, tu turno queda confirmado."}
+            </p>
+            <SummaryList info={info} />
+            {polls >= MAX_POLLS && (
+              <button
+                type="button"
+                onClick={() => setAttempt((a) => a + 1)}
+                style={{ ...btnSecondary, marginTop: 16 }}
+              >
+                Verificar de nuevo
+              </button>
+            )}
+            <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function SummaryList({ info }) {
+  const start = String(info.start_time || "").slice(0, 5);
+  const end = String(info.end_time || "").slice(0, 5);
+  return (
+    <div style={{ marginTop: 16 }}>
+      <Row label="Local" value={info.business_name} />
+      <Row label="Servicio" value={info.service_name} />
+      <Row label="Día" value={formatDay(info.date)} />
+      <Row label="Horario" value={start && end ? `${start} – ${end} hs` : null} />
+      <Row label="Atiende" value={info.station_name} />
+      {Number(info.deposit_amount) > 0 && (
+        <Row label="Seña" value={money(info.deposit_amount)} />
+      )}
+    </div>
+  );
+}
+
+function ConfirmedSummary({ info, bookAgainHref }) {
+  const start = String(info.start_time || "").slice(0, 5);
+  const end = String(info.end_time || "").slice(0, 5);
+  const cancelUrl = info.cancel_token
+    ? `${window.location.origin}/cancel/${info.cancel_token}`
+    : null;
+  const icsUrl = buildIcsDataUrl({
+    title: `${info.service_name} · ${info.business_name}`,
+    date: info.date,
+    startTime: start,
+    endTime: end,
+    description: `Turno en ${info.business_name}`,
+    timeZone: info.timezone,
+  });
+  const slugHref = info.booking_slug ? `/${info.booking_slug}` : bookAgainHref;
+
+  return (
+    <div style={box}>
+      <div style={{ fontSize: 48, textAlign: "center", lineHeight: 1 }}>✓</div>
+      <h1 style={{ ...title, textAlign: "center", color: "#047857" }}>
+        ¡Turno confirmado!
+      </h1>
+      <p style={{ ...muted, textAlign: "center" }}>
+        Te esperamos en {info.business_name}.
+        {Number(info.deposit_amount) > 0
+          ? ` Seña ${money(info.deposit_amount)} acreditada.`
+          : ""}
+      </p>
+      <SummaryList info={info} />
+      <div style={{ marginTop: 20 }}>
+        <a href={icsUrl} download="turno.ics" style={btnPrimary}>
+          Agregar a mi calendario
+        </a>
+        {cancelUrl && (
+          <a href={cancelUrl} style={btnSecondary}>
+            Guardar enlace para cancelar
+          </a>
+        )}
+        <a href={slugHref} style={btnSecondary}>
+          Reservar otro turno
+        </a>
+      </div>
+    </div>
+  );
+}

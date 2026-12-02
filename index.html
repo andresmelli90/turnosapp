@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Turnero · Agenda online con seña para tu local</title>
+    <meta name="description" content="Turnero: tus clientes reservan online, pagás seña con Mercado Pago y administrás la agenda por puestos. Ideal para barberías, peluquerías y locales de atención." />
+    <meta name="theme-color" content="#f6f6f4" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <!-- Antes de React: forzar claro en rutas públicas (evita flash oscuro al volver de Mercado Pago). -->
+    <script>
+      (function () {
+        var p = location.pathname || "";
+        if (p === "/login" || p.indexOf("/admin") === 0) return;
+        var root = document.documentElement;
+        root.setAttribute("data-theme", "light");
+        root.style.colorScheme = "only light";
+        if (p === "/pago" || p.indexOf("/pago") === 0) {
+          root.style.background = "#f6f6f4";
+          document.addEventListener("DOMContentLoaded", function () {
+            document.body.style.background = "#f6f6f4";
+            document.body.style.color = "#18181b";
+          });
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+

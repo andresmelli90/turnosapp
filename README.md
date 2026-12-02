@@ -1,0 +1,79 @@
+# Turnero SaaS
+
+Gestor de turnos online con reservas públicas por comercio (`/mi-local`), panel de administración, señas con Mercado Pago, cancelación por el cliente, analytics y equipo.
+Stack: React 19 · Vite · Tailwind 4 · Supabase (Postgres + Edge Functions).
+
+## Puesta en marcha
+
+```bash
+npm install
+cp .env.example .env.local   # completar VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY
+npm run dev
+```
+
+## Base de datos
+
+En el SQL Editor de Supabase, en este orden:
+
+1. `supabase/schema.sql` (baseline seguro para proyectos nuevos)
+2. `supabase/migrations/20261130_hardening_and_payments.sql` (RPCs de reserva + Mercado Pago)
+3. `supabase/migrations/20261202_product_improvements.sql` (cancelación, agenda manual, refunds, staff, analytics, cron)
+4. `supabase/migrations/20261203_appointment_emails.sql` (email del cliente + flags de envío)
+
+La migración `20261202` intenta programar `expire_pending_appointments()` cada 5 minutos con `pg_cron` (si el plan lo permite).
+
+## Edge Functions
+
+Variables (Supabase → Edge Functions → Secrets):
+
+| Variable | Descripción |
+| --- | --- |
+| `MP_ACCESS_TOKEN` | Access token de producción de Mercado Pago |
+| `MP_WEBHOOK_SECRET` | "Clave secreta" de Webhooks en el panel de MP |
+| `APP_URL` | URL pública de la app, sin barra final |
+| `RESEND_API_KEY` | API key de [Resend](https://resend.com) |
+| `EMAIL_FROM` | Remitente verificado, ej. `Turnero <turnos@tudominio.com>` |
+
+```bash
+supabase functions deploy create-deposit-preference
+supabase functions deploy mp-webhook --no-verify-jwt
+supabase functions deploy send-appointment-email
+supabase functions deploy send-reminders --no-verify-jwt
+```
+
+### Emails de turnos
+
+1. Ejecutar `supabase/migrations/20261203_appointment_emails.sql`
+2. Crear cuenta en Resend, verificar dominio y setear `RESEND_API_KEY` + `EMAIL_FROM`
+3. Desplegar `send-appointment-email`, `send-reminders` y redesplegar `mp-webhook`
+4. (Opcional) Cron horario de recordatorios:
+
+```sql
+select cron.schedule(
+  'email-reminders-hourly',
+  '5 * * * *',
+  $$select net.http_post(
+    url := 'https://<PROJECT>.supabase.co/functions/v1/send-reminders',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'Authorization', 'Bearer <SERVICE_ROLE_KEY>'
+    ),
+    body := '{"mode":"cron"}'::jsonb
+  )$$
+);
+```
+
+En Mercado Pago → Webhooks, apuntar a `.../functions/v1/mp-webhook` y activar **Pagos**.
+
+## Rutas
+
+| Ruta | Uso |
+| --- | --- |
+| `/` | Landing del producto |
+| `/login` | Acceso / registro de comercios |
+| `/admin` | Agenda del día |
+| `/admin/settings` | Configuración (tabs) |
+| `/admin/analytics` | Métricas |
+| `/admin/staff` | Equipo |
+| `/:slug` | Reserva pública |
+| `/cancel/:token` | Cancelación por el cliente |
