@@ -13,7 +13,7 @@ export function StationSelector({ stations = [], selectedStationId, onSelect }) 
             role="radio"
             aria-checked={selected}
             onClick={() => onSelect(st.id)}
-            className={`flex items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3.5 text-xs font-medium transition ${
+            className={`flex min-h-10 items-center gap-2 rounded-full border py-2 pl-1.5 pr-3.5 text-xs font-medium transition ${
               selected ? "border-accent bg-accent text-accent-fg" : "border-line bg-surface text-fg hover:border-muted/50"
             }`}
           >

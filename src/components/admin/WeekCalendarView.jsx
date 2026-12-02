@@ -17,7 +17,7 @@ import {
 const ROW_H = 36;
 const SLOT_MIN = 30;
 const TIME_W = 52; // px — ancho del eje horario
-const DAY_MIN_W = 72; // px mínimo por día (móvil: scroll horizontal)
+const DAY_MIN_W = 64; // px mínimo por día (móvil: scroll horizontal)
 
 const STATION_COLORS = [
   "bg-accent-soft border-accent/40 text-fg",

@@ -235,7 +235,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-bg text-fg flex items-center justify-center px-4 py-10">
+    <div className="safe-top safe-bottom flex min-h-screen items-center justify-center bg-bg px-4 py-10 text-fg">
       <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 space-y-6">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-accent-text">
@@ -264,7 +264,7 @@ export function LoginPage() {
                   setMode("login");
                   setErrorMsg(null);
                 }}
-                className={`rounded-lg py-2 transition ${
+                className={`min-h-11 rounded-lg py-2.5 transition ${
                   mode === "login"
                     ? "bg-accent text-accent-fg font-semibold"
                     : "text-muted hover:text-fg"
@@ -278,7 +278,7 @@ export function LoginPage() {
                   setMode("register");
                   setErrorMsg(null);
                 }}
-                className={`rounded-lg py-2 transition ${
+                className={`min-h-11 rounded-lg py-2.5 transition ${
                   mode === "register"
                     ? "bg-accent text-accent-fg font-semibold"
                     : "text-muted hover:text-fg"

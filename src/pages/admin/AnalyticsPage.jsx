@@ -39,8 +39,8 @@ export function AnalyticsPage() {
   const maxDay = Math.max(1, ...(data?.by_day ?? []).map((d) => Number(d.total) || 0));
 
   return (
-    <div className="min-h-screen bg-bg text-fg">
-      <header className="border-b border-line bg-surface/80">
+    <div className="safe-bottom min-h-screen bg-bg text-fg">
+      <header className="safe-top sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
             <Link
@@ -72,7 +72,7 @@ export function AnalyticsPage() {
               key={n}
               type="button"
               onClick={() => setDays(n)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+              className={`min-h-10 rounded-xl px-3 py-2 text-xs font-bold transition ${
                 days === n ? "bg-accent text-accent-fg" : "border border-line bg-surface text-muted"
               }`}
             >

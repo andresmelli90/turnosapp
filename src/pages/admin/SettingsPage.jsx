@@ -77,12 +77,12 @@ function Switch({ checked, onChange, id }) {
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+      className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
         checked ? "bg-accent" : "bg-surface-2"
       }`}
     >
       <span
-        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface transition ${
+        className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-surface shadow-sm transition ${
           checked ? "translate-x-5" : "translate-x-0"
         }`}
       />
@@ -682,41 +682,40 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-bg text-fg pb-14">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5">
-          <div className="flex items-center gap-3">
+    <div className="safe-bottom min-h-screen bg-bg pb-14 text-fg">
+      <header className="safe-top sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
             <Link
               to="/admin"
-              className="rounded-xl border border-line bg-bg p-2 text-muted hover:border-accent hover:text-accent-text transition"
+              aria-label="Volver al panel"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-bg text-muted transition hover:border-accent hover:text-accent-text"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
-            <div>
-              <h1 className="text-base font-semibold text-fg">Configuración del comercio</h1>
-              <p className="text-xs text-muted">
-                Estaciones, servicios, señas y preferencias de reserva
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-semibold text-fg">Configuración</h1>
+              <p className="truncate text-xs text-muted">
+                Puestos, servicios, señas y reservas
               </p>
             </div>
           </div>
 
           {tenant && (
-            <div className="flex flex-col items-end gap-1">
-              <span
-                className={`rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${
-                  subscriptionActive
-                    ? "bg-ok-soft text-ok"
-                    : "bg-warn-soft text-warn"
-                }`}
-              >
-                {tenant.subscription_plan || "—"} · {tenant.subscription_status || "—"}
-              </span>
-            </div>
+            <span
+              className={`self-start rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide sm:self-auto ${
+                subscriptionActive
+                  ? "bg-ok-soft text-ok"
+                  : "bg-warn-soft text-warn"
+              }`}
+            >
+              {tenant.subscription_plan || "—"} · {tenant.subscription_status || "—"}
+            </span>
           )}
         </div>
 
         <nav
-          className="mx-auto flex max-w-4xl gap-1 overflow-x-auto px-4 pb-3"
+          className="no-scrollbar mx-auto flex max-w-4xl gap-1.5 overflow-x-auto px-4 pb-3"
           aria-label="Secciones de configuración"
         >
           {TABS.map(({ id, label, icon: Icon }) => (
@@ -724,7 +723,7 @@ export function SettingsPage() {
               key={id}
               type="button"
               onClick={() => selectTab(id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                 tab === id
                   ? "bg-accent text-accent-fg"
                   : "border border-line bg-bg text-muted hover:text-fg"
@@ -737,7 +736,7 @@ export function SettingsPage() {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 pt-6 space-y-6">
+      <main className="mx-auto max-w-4xl space-y-6 px-3 pt-5 sm:px-4 sm:pt-6">
         {errorMsg && (
           <div className="rounded-xl border border-line bg-bad-soft p-3.5 text-xs text-bad">
             {errorMsg}
@@ -752,9 +751,9 @@ export function SettingsPage() {
         )}
 
         {tab === "comercio" && (
-          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
             <div className="flex items-center gap-2 text-fg">
-              <Store className="h-4 w-4 text-accent-text" />
+              <Store className="h-4 w-4 shrink-0 text-accent-text" />
               <h2 className="text-sm font-semibold">Datos generales, reservas y señas</h2>
             </div>
 
@@ -969,18 +968,18 @@ export function SettingsPage() {
         )}
 
         {tab === "puestos" && (
-          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-fg">
-                <Users className="h-4 w-4 text-accent-text" />
-                <h2 className="text-sm font-semibold">Estaciones / Profesionales</h2>
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2 text-fg">
+                <Users className="h-4 w-4 shrink-0 text-accent-text" />
+                <h2 className="truncate text-sm font-semibold">Puestos / Profesionales</h2>
               </div>
-              <span className="text-xs text-muted">
+              <span className="shrink-0 text-xs text-muted">
                 {stations.filter((s) => s.is_active).length} activa(s)
               </span>
             </div>
 
-            <form onSubmit={handleAddStation} className="flex gap-2">
+            <form onSubmit={handleAddStation} className="flex flex-col gap-2 sm:flex-row">
               <input
                 id="new-station-name"
                 type="text"
@@ -993,7 +992,7 @@ export function SettingsPage() {
               <button
                 type="submit"
                 disabled={addingStation || !newStationName.trim()}
-                className={`${PRIMARY_BTN} shrink-0 text-xs py-2`}
+                className={`${PRIMARY_BTN} min-h-11 w-full shrink-0 text-xs sm:w-auto sm:py-2`}
               >
                 <Plus className="h-4 w-4" />
                 Agregar
@@ -1008,10 +1007,10 @@ export function SettingsPage() {
                 return (
                   <div
                     key={station.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                    className="flex flex-col gap-3 px-3 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-4 sm:py-3"
                   >
                     {isEditing ? (
-                      <div className="flex flex-1 items-center gap-2">
+                      <div className="flex w-full flex-1 items-center gap-2">
                         <input
                           type="text"
                           value={editStationName}
@@ -1027,13 +1026,13 @@ export function SettingsPage() {
                               cancelEditingStation();
                             }
                           }}
-                          className="flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
+                          className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                         />
                         <button
                           type="button"
                           disabled={isSaving}
                           onClick={() => handleSaveStationEdit(station.id)}
-                          className="rounded-lg bg-ok p-1.5 text-accent-fg disabled:opacity-50"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-ok text-accent-fg disabled:opacity-50"
                           title="Guardar nombre"
                         >
                           <Check className="h-4 w-4" />
@@ -1042,7 +1041,7 @@ export function SettingsPage() {
                           type="button"
                           disabled={isSaving}
                           onClick={cancelEditingStation}
-                          className="rounded-lg border border-line p-1.5 text-muted hover:text-fg disabled:opacity-50"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-muted hover:text-fg disabled:opacity-50"
                           title="Cancelar"
                         >
                           <X className="h-4 w-4" />
@@ -1050,14 +1049,14 @@ export function SettingsPage() {
                       </div>
                     ) : (
                       <>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
                           <span
-                            className={`h-2 w-2 rounded-full ${
+                            className={`h-2 w-2 shrink-0 rounded-full ${
                               station.is_active ? "bg-ok" : "bg-muted"
                             }`}
                           />
                           <span
-                            className={`text-sm font-medium ${
+                            className={`truncate text-sm font-medium ${
                               station.is_active ? "text-fg" : "text-muted line-through"
                             }`}
                           >
@@ -1065,11 +1064,11 @@ export function SettingsPage() {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="grid grid-cols-[auto_1fr_auto] gap-2 sm:flex sm:items-center">
                           <button
                             type="button"
                             onClick={() => startEditingStation(station)}
-                            className="rounded-lg border border-line p-1.5 text-muted hover:border-accent hover:text-accent-text transition"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-muted transition hover:border-accent hover:text-accent-text"
                             title="Editar puesto"
                           >
                             <Edit2 className="h-3.5 w-3.5" />
@@ -1077,7 +1076,7 @@ export function SettingsPage() {
                           <button
                             type="button"
                             onClick={() => handleToggleStation(station)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
                               station.is_active
                                 ? "border-line text-muted hover:border-bad hover:text-bad"
                                 : "border-line bg-ok-soft text-ok"
@@ -1090,7 +1089,7 @@ export function SettingsPage() {
                             type="button"
                             onClick={() => requestDeleteStation(station)}
                             disabled={stations.length <= 1}
-                            className="rounded-lg border border-line p-1.5 text-muted transition hover:border-bad hover:text-bad disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-muted transition hover:border-bad hover:text-bad disabled:cursor-not-allowed disabled:opacity-40"
                             title={
                               stations.length <= 1
                                 ? "Debe quedar al menos 1 puesto"
@@ -1110,7 +1109,7 @@ export function SettingsPage() {
         )}
 
         {tab === "servicios" && (
-          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
             <div className="flex items-center gap-2 text-fg">
               <Scissors className="h-4 w-4 text-accent-text" />
               <h2 className="text-sm font-semibold">Servicios, precios y señas</h2>
@@ -1172,7 +1171,7 @@ export function SettingsPage() {
                 <button
                   type="submit"
                   disabled={addingService || !newServiceName.trim()}
-                  className={`${PRIMARY_BTN} text-xs py-2`}
+                  className={`${PRIMARY_BTN} min-h-11 w-full text-xs sm:w-auto sm:py-2`}
                 >
                   <Plus className="h-4 w-4" />
                   Agregar
@@ -1185,17 +1184,17 @@ export function SettingsPage() {
                 const isEditing = editingServiceId === service.id;
 
                 return (
-                  <div key={service.id} className="px-4 py-3">
+                  <div key={service.id} className="px-3 py-3.5 sm:px-4 sm:py-3">
                     {isEditing ? (
                       <div className="space-y-2">
-                        <div className="grid gap-2 sm:grid-cols-[1fr_110px_120px] items-center">
+                        <div className="grid items-center gap-2 sm:grid-cols-[1fr_110px_120px]">
                           <input
                             type="text"
                             value={editServiceForm.name}
                             onChange={(e) =>
                               setEditServiceForm((f) => ({ ...f, name: e.target.value }))
                             }
-                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                           />
                           <select
                             value={editServiceForm.duration_minutes}
@@ -1205,7 +1204,7 @@ export function SettingsPage() {
                                 duration_minutes: Number(e.target.value),
                               }))
                             }
-                            className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg focus:border-accent focus:outline-none"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none"
                           >
                             {[15, 30, 45, 60, 75, 90, 120].map((min) => (
                               <option key={min} value={min}>
@@ -1220,11 +1219,11 @@ export function SettingsPage() {
                             onChange={(e) =>
                               setEditServiceForm((f) => ({ ...f, price: e.target.value }))
                             }
-                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
                           />
                         </div>
 
-                        <div className="grid gap-2 sm:grid-cols-[1fr_160px_auto] items-center">
+                        <div className="grid items-center gap-2 sm:grid-cols-[1fr_160px_auto]">
                           <select
                             value={editServiceForm.deposit_mode}
                             onChange={(e) =>
@@ -1233,7 +1232,7 @@ export function SettingsPage() {
                                 deposit_mode: e.target.value,
                               }))
                             }
-                            className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                           >
                             <option value="inherit">Seña: Heredar del comercio</option>
                             <option value="true">Seña: Exigir en este servicio</option>
@@ -1253,14 +1252,14 @@ export function SettingsPage() {
                                 deposit_amount: e.target.value,
                               }))
                             }
-                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg placeholder:text-muted/70 disabled:opacity-50"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/70 disabled:opacity-50"
                           />
 
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-stretch gap-2 sm:justify-end">
                             <button
                               type="button"
                               onClick={() => handleSaveServiceEdit(service.id)}
-                              className="rounded-lg bg-ok p-1.5 text-accent-fg"
+                              className="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-ok text-accent-fg sm:w-10 sm:flex-none"
                               title="Guardar"
                             >
                               <Check className="h-4 w-4" />
@@ -1268,7 +1267,7 @@ export function SettingsPage() {
                             <button
                               type="button"
                               onClick={() => setEditingServiceId(null)}
-                              className="rounded-lg border border-line p-1.5 text-muted hover:text-fg"
+                              className="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-line text-muted hover:text-fg sm:w-10 sm:flex-none"
                               title="Cancelar"
                             >
                               <X className="h-4 w-4" />
@@ -1277,10 +1276,10 @@ export function SettingsPage() {
                         </div>
                       </div>
                     ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
+                      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+                        <div className="min-w-0">
                           <p
-                            className={`text-sm font-medium ${
+                            className={`truncate text-sm font-medium ${
                               service.is_active ? "text-fg" : "text-muted line-through"
                             }`}
                           >
@@ -1295,11 +1294,11 @@ export function SettingsPage() {
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="grid grid-cols-[auto_1fr] gap-2 sm:flex sm:items-center">
                           <button
                             type="button"
                             onClick={() => startEditingService(service)}
-                            className="rounded-lg border border-line p-1.5 text-muted hover:border-accent hover:text-accent-text transition"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-muted transition hover:border-accent hover:text-accent-text"
                             title="Editar servicio"
                           >
                             <Edit2 className="h-3.5 w-3.5" />
@@ -1307,7 +1306,7 @@ export function SettingsPage() {
                           <button
                             type="button"
                             onClick={() => handleToggleService(service)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
                               service.is_active
                                 ? "border-line text-muted hover:border-bad hover:text-bad"
                                 : "border-line bg-ok-soft text-ok"

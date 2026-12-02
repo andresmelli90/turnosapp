@@ -236,7 +236,7 @@ function AppointmentCardInner({
             onClick={onCancel}
             aria-label={`Cancelar turno de ${app.client_name}`}
             title="Cancelar turno"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-bg/70 text-muted transition-all hover:border-bad/40 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/40"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-bg/70 text-muted transition-all hover:border-bad/40 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/40"
           >
             <Trash2 className="h-4 w-4" aria-hidden />
           </button>
