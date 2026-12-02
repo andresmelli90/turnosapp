@@ -87,7 +87,7 @@ function ProductMock() {
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted">
               Servicio
             </p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <span className="rounded-xl bg-accent px-3 py-2 text-xs font-bold text-accent-fg">
                 Corte · 30 min
               </span>
@@ -134,7 +134,7 @@ export function LandingPage() {
   return (
     <div className="land-font-body min-h-screen bg-bg text-fg">
       <div className="land-hero-glow relative overflow-hidden">
-        <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-4 py-5 sm:px-6">
+        <header className="safe-top relative z-10 mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 sm:px-6 sm:py-5">
           <p className="land-font-display text-xl font-extrabold tracking-tight sm:text-2xl">
             Turnero
             <span className="text-accent-text">.</span>
@@ -142,24 +142,25 @@ export function LandingPage() {
           <div className="flex items-center gap-1.5 sm:gap-2">
             <Link
               to="/login"
-              className="rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:text-fg"
+              className="inline-flex min-h-10 items-center rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:text-fg"
             >
               Ingresar
             </Link>
             <Link
               to="/login"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-sm font-bold text-accent-fg transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-accent/25"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-sm font-bold text-accent-fg transition hover:-translate-y-0.5 hover:shadow-md hover:shadow-accent/25 sm:px-3.5"
             >
-              Crear cuenta
+              <span className="sm:hidden">Crear</span>
+              <span className="hidden sm:inline">Crear cuenta</span>
               <ArrowRight className="h-4 w-4" aria-hidden />
             </Link>
           </div>
         </header>
 
         {/* Hero: una sola composición */}
-        <section className="relative z-10 mx-auto grid max-w-6xl items-center gap-12 px-4 pb-16 pt-8 sm:px-6 sm:pb-24 sm:pt-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pb-28">
+        <section className="relative z-10 mx-auto grid max-w-6xl items-center gap-10 px-4 pb-14 pt-6 sm:gap-12 sm:px-6 sm:pb-24 sm:pt-12 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:pb-28">
           <div className="max-w-xl">
-            <p className="land-rise land-font-display text-[clamp(2.75rem,8vw,4.75rem)] font-extrabold leading-[0.95] tracking-tight text-fg">
+            <p className="land-rise land-font-display text-[clamp(2.25rem,10vw,4.75rem)] font-extrabold leading-[0.95] tracking-tight text-fg">
               Turnero
             </p>
             <h1 className="land-rise land-rise-d1 mt-5 text-balance text-xl font-semibold leading-snug text-fg sm:text-2xl">

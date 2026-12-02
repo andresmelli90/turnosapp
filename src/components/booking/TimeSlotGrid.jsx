@@ -70,7 +70,7 @@ export function TimeSlotGrid({
                   aria-checked={selected}
                   tabIndex={selected || (!selectedSlot && slot === slots[0]) ? 0 : -1}
                   onClick={() => onSelect(slot)}
-                  className={`rounded-xl border py-2.5 text-sm font-semibold tabular-nums transition active:scale-95 ${
+                  className={`min-h-11 rounded-xl border py-2.5 text-sm font-semibold tabular-nums transition active:scale-95 ${
                     selected
                       ? "border-accent bg-accent text-accent-fg"
                       : "border-line bg-surface text-fg hover:border-muted/50"

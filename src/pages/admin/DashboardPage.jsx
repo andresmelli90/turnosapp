@@ -13,11 +13,13 @@ import {
   Clock3,
   ExternalLink,
   LogOut,
+  Menu,
   Moon,
   Plus,
   Settings,
   Sparkles,
   Sun,
+  X,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAdminDashboard } from "../../hooks/useAdminDashboard";
@@ -115,7 +117,9 @@ export function DashboardPage() {
     return prefs;
   });
   const [notifyMenuOpen, setNotifyMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const notifyMenuRef = useRef(null);
+  const mobileMenuRef = useRef(null);
 
   const servicesRef = useRef([]);
   const selectedDateRef = useRef(selectedDate);
@@ -132,18 +136,27 @@ export function DashboardPage() {
   }, [notifyPrefs]);
 
   useEffect(() => {
-    if (!notifyMenuOpen) return;
+    if (!notifyMenuOpen && !mobileMenuOpen) return;
     const onDoc = (e) => {
-      if (!notifyMenuRef.current?.contains(e.target)) setNotifyMenuOpen(false);
+      if (notifyMenuOpen && !notifyMenuRef.current?.contains(e.target)) {
+        setNotifyMenuOpen(false);
+      }
+      if (mobileMenuOpen && !mobileMenuRef.current?.contains(e.target)) {
+        setMobileMenuOpen(false);
+      }
     };
-    const onKey = (e) => e.key === "Escape" && setNotifyMenuOpen(false);
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      setNotifyMenuOpen(false);
+      setMobileMenuOpen(false);
+    };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [notifyMenuOpen]);
+  }, [notifyMenuOpen, mobileMenuOpen]);
 
   const updateNotifyPrefs = useCallback((patch) => {
     setNotifyPrefs((prev) => saveNotifyPrefs({ ...prev, ...patch }));
@@ -666,17 +679,17 @@ export function DashboardPage() {
         className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-72 bg-gradient-to-b from-accent/10 via-accent/5 to-transparent"
       />
 
-      <header className="sticky top-0 z-30 border-b border-line/80 bg-bg/85 shadow-sm shadow-black/[0.02] backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+      <header className="safe-top sticky top-0 z-30 border-b border-line/80 bg-bg/85 shadow-sm shadow-black/[0.02] backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3 lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-accent text-accent-fg shadow-md shadow-accent/20 sm:flex">
               <CalendarDays className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-extrabold tracking-tight sm:text-lg">
+              <h1 className="truncate text-sm font-extrabold tracking-tight sm:text-lg">
                 {tenant.business_name}
               </h1>
-              <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted sm:text-xs">
+              <p className="hidden items-center gap-1.5 text-[11px] font-medium text-muted sm:flex sm:text-xs">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-ok" />
                 Panel de administración
                 <span className="text-line">·</span>
@@ -685,161 +698,289 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <nav aria-label="Acciones" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <nav aria-label="Acciones" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => openBookingModal({ date: selectedDate })}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-accent-fg shadow-md shadow-accent/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:px-4 sm:text-sm"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-accent-fg shadow-md shadow-accent/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:gap-2 sm:px-4 sm:text-sm"
             >
               <Plus className="h-4 w-4" aria-hidden />
-              <span>Nuevo turno</span>
+              <span className="sm:hidden">Nuevo</span>
+              <span className="hidden sm:inline">Nuevo turno</span>
             </button>
 
-            <a
-              href={publicUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={headerBtn}
-              title="Ver agenda pública"
-            >
-              <ExternalLink className="h-4 w-4 text-accent-text" aria-hidden />
-              <span className="hidden lg:inline">Agenda pública</span>
-            </a>
-
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className={headerBtn}
-              title="Copiar link para clientes"
-            >
-              {copied ? (
-                <Check className="h-4 w-4 text-ok" aria-hidden />
-              ) : (
-                <Copy className="h-4 w-4 text-accent-text" aria-hidden />
-              )}
-              <span className="hidden lg:inline">{copied ? "Copiado" : "Copiar link"}</span>
-            </button>
-
-            <Link to="/admin/analytics" className={headerBtn} title="Analytics">
-              <BarChart3 className="h-4 w-4 text-accent-text" aria-hidden />
-              <span className="hidden lg:inline">Analytics</span>
-            </Link>
-
-            <Link to="/admin/settings" className={headerBtn} title="Configuración">
-              <Settings className="h-4 w-4 text-accent-text" aria-hidden />
-              <span className="hidden lg:inline">Configuración</span>
-            </Link>
-
-            <div className="relative" ref={notifyMenuRef}>
+            {/* Acciones secundarias: menú en móvil */}
+            <div className="relative md:hidden" ref={mobileMenuRef}>
               <button
                 type="button"
-                onClick={() => setNotifyMenuOpen((o) => !o)}
+                onClick={() => {
+                  setMobileMenuOpen((o) => !o);
+                  setNotifyMenuOpen(false);
+                }}
                 className={headerBtn}
-                aria-expanded={notifyMenuOpen}
-                aria-haspopup="true"
-                title="Configurar avisos de turnos nuevos"
+                aria-expanded={mobileMenuOpen}
+                aria-label={mobileMenuOpen ? "Cerrar menú" : "Abrir menú"}
               >
-                {notifyPrefs.toasts || notifyPrefs.sound || notifyPrefs.browser ? (
-                  <Bell className="h-4 w-4 text-accent-text" aria-hidden />
-                ) : (
-                  <BellOff className="h-4 w-4 text-muted" aria-hidden />
-                )}
-                <span className="hidden lg:inline">Avisos</span>
+                {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
               </button>
 
-              {notifyMenuOpen && (
+              {mobileMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-line bg-surface p-3 shadow-xl"
+                  className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+3.5rem)] z-50 max-h-[min(70dvh,28rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-2 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-72"
                 >
-                  <p className="px-1 pb-2 text-xs font-bold uppercase tracking-wide text-muted">
-                    Avisos de turnos nuevos
-                  </p>
-                  <div className="space-y-1">
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-fg">En pantalla</span>
-                        <span className="block text-[11px] text-muted">Mensaje al agendar o pagar seña</span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[var(--accent)]"
-                        checked={notifyPrefs.toasts}
-                        onChange={(e) => updateNotifyPrefs({ toasts: e.target.checked })}
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-fg">Sonido</span>
-                        <span className="block text-[11px] text-muted">Alerta tipo pedido al local</span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[var(--accent)]"
-                        checked={notifyPrefs.sound}
-                        onChange={(e) => {
-                          const on = e.target.checked;
-                          updateNotifyPrefs({ sound: on });
-                          if (on) playNotifyChime("created");
-                        }}
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-fg">Navegador</span>
-                        <span className="block text-[11px] text-muted">Aunque estés en otra pestaña</span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[var(--accent)]"
-                        checked={notifyPrefs.browser}
-                        disabled={typeof Notification === "undefined"}
-                        onChange={(e) => toggleBrowserNotify(e.target.checked)}
-                      />
-                    </label>
-                  </div>
+                  <a
+                    href={publicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <ExternalLink className="h-4 w-4 text-accent-text" />
+                    Agenda pública
+                  </a>
                   <button
                     type="button"
-                    className="mt-2 w-full rounded-xl border border-line px-3 py-2 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-fg"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
                     onClick={() => {
-                      updateNotifyPrefs({ toasts: false, sound: false, browser: false });
-                      toast.info("Avisos desactivados en este dispositivo.");
+                      handleCopyLink();
+                      setMobileMenuOpen(false);
                     }}
                   >
-                    Desactivar todo
+                    {copied ? <Check className="h-4 w-4 text-ok" /> : <Copy className="h-4 w-4 text-accent-text" />}
+                    {copied ? "Link copiado" : "Copiar link"}
+                  </button>
+                  <Link
+                    to="/admin/analytics"
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <BarChart3 className="h-4 w-4 text-accent-text" />
+                    Analytics
+                  </Link>
+                  <Link
+                    to="/admin/settings"
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <Settings className="h-4 w-4 text-accent-text" />
+                    Configuración
+                  </Link>
+                  <div className="my-1 border-t border-line" />
+                  <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wide text-muted">
+                    Avisos de turnos nuevos
+                  </p>
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 hover:bg-surface-2">
+                    <span className="text-sm font-semibold">En pantalla</span>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={notifyPrefs.toasts}
+                      onChange={(e) => updateNotifyPrefs({ toasts: e.target.checked })}
+                    />
+                  </label>
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 hover:bg-surface-2">
+                    <span className="text-sm font-semibold">Sonido</span>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={notifyPrefs.sound}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        updateNotifyPrefs({ sound: on });
+                        if (on) playNotifyChime("created");
+                      }}
+                    />
+                  </label>
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 hover:bg-surface-2">
+                    <span className="text-sm font-semibold">Navegador</span>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={notifyPrefs.browser}
+                      disabled={typeof Notification === "undefined"}
+                      onChange={(e) => toggleBrowserNotify(e.target.checked)}
+                    />
+                  </label>
+                  <div className="my-1 border-t border-line" />
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => {
+                      toggle();
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    {theme === "dark" ? (
+                      <Sun className="h-4 w-4 text-accent-text" />
+                    ) : (
+                      <Moon className="h-4 w-4 text-accent-text" />
+                    )}
+                    {theme === "dark" ? "Modo claro" : "Modo oscuro"}
+                  </button>
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-bad hover:bg-bad-soft"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      handleLogout();
+                    }}
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Cerrar sesión
                   </button>
                 </div>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={toggle}
-              className={headerBtn}
-              aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
-              title={theme === "dark" ? "Modo claro" : "Modo oscuro"}
-            >
-              {theme === "dark" ? (
-                <Sun className="h-4 w-4 text-accent-text" />
-              ) : (
-                <Moon className="h-4 w-4 text-accent-text" />
-              )}
-            </button>
+            {/* Acciones secundarias: barra en desktop */}
+            <div className="hidden items-center gap-2 md:flex">
+              <a
+                href={publicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={headerBtn}
+                title="Ver agenda pública"
+              >
+                <ExternalLink className="h-4 w-4 text-accent-text" aria-hidden />
+                <span className="hidden lg:inline">Agenda pública</span>
+              </a>
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Cerrar sesión"
-              title="Cerrar sesión"
-              className="inline-flex min-h-10 items-center justify-center rounded-xl border border-line/80 bg-surface/80 px-3 text-muted shadow-sm transition-all hover:border-bad/50 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/50"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className={headerBtn}
+                title="Copiar link para clientes"
+              >
+                {copied ? (
+                  <Check className="h-4 w-4 text-ok" aria-hidden />
+                ) : (
+                  <Copy className="h-4 w-4 text-accent-text" aria-hidden />
+                )}
+                <span className="hidden lg:inline">{copied ? "Copiado" : "Copiar link"}</span>
+              </button>
+
+              <Link to="/admin/analytics" className={headerBtn} title="Analytics">
+                <BarChart3 className="h-4 w-4 text-accent-text" aria-hidden />
+                <span className="hidden lg:inline">Analytics</span>
+              </Link>
+
+              <Link to="/admin/settings" className={headerBtn} title="Configuración">
+                <Settings className="h-4 w-4 text-accent-text" aria-hidden />
+                <span className="hidden lg:inline">Configuración</span>
+              </Link>
+
+              <div className="relative" ref={notifyMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setNotifyMenuOpen((o) => !o)}
+                  className={headerBtn}
+                  aria-expanded={notifyMenuOpen}
+                  aria-haspopup="true"
+                  title="Configurar avisos de turnos nuevos"
+                >
+                  {notifyPrefs.toasts || notifyPrefs.sound || notifyPrefs.browser ? (
+                    <Bell className="h-4 w-4 text-accent-text" aria-hidden />
+                  ) : (
+                    <BellOff className="h-4 w-4 text-muted" aria-hidden />
+                  )}
+                  <span className="hidden lg:inline">Avisos</span>
+                </button>
+
+                {notifyMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-line bg-surface p-3 shadow-xl"
+                  >
+                    <p className="px-1 pb-2 text-xs font-bold uppercase tracking-wide text-muted">
+                      Avisos de turnos nuevos
+                    </p>
+                    <div className="space-y-1">
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-fg">En pantalla</span>
+                          <span className="block text-[11px] text-muted">Mensaje al agendar o pagar seña</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-[var(--accent)]"
+                          checked={notifyPrefs.toasts}
+                          onChange={(e) => updateNotifyPrefs({ toasts: e.target.checked })}
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-fg">Sonido</span>
+                          <span className="block text-[11px] text-muted">Alerta tipo pedido al local</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-[var(--accent)]"
+                          checked={notifyPrefs.sound}
+                          onChange={(e) => {
+                            const on = e.target.checked;
+                            updateNotifyPrefs({ sound: on });
+                            if (on) playNotifyChime("created");
+                          }}
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-fg">Navegador</span>
+                          <span className="block text-[11px] text-muted">Aunque estés en otra pestaña</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-[var(--accent)]"
+                          checked={notifyPrefs.browser}
+                          disabled={typeof Notification === "undefined"}
+                          onChange={(e) => toggleBrowserNotify(e.target.checked)}
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      className="mt-2 w-full rounded-xl border border-line px-3 py-2 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-fg"
+                      onClick={() => {
+                        updateNotifyPrefs({ toasts: false, sound: false, browser: false });
+                        toast.info("Avisos desactivados en este dispositivo.");
+                      }}
+                    >
+                      Desactivar todo
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={toggle}
+                className={headerBtn}
+                aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+                title={theme === "dark" ? "Modo claro" : "Modo oscuro"}
+              >
+                {theme === "dark" ? (
+                  <Sun className="h-4 w-4 text-accent-text" />
+                ) : (
+                  <Moon className="h-4 w-4 text-accent-text" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Cerrar sesión"
+                title="Cerrar sesión"
+                className="inline-flex min-h-10 items-center justify-center rounded-xl border border-line/80 bg-surface/80 px-3 text-muted shadow-sm transition-all hover:border-bad/50 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/50"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
           </nav>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1600px] space-y-6 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+      <main className="relative z-10 mx-auto max-w-[1600px] space-y-4 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-7 lg:px-8">
         <OnboardingChecklist
           tenant={tenant}
           servicesCount={services.length}

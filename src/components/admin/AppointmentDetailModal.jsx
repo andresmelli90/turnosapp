@@ -70,9 +70,9 @@ export function AppointmentDetailModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="appt-detail-title"
-        className="pop-in flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl sm:rounded-3xl"
+        className="pop-in flex max-h-[min(92dvh,100%)] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl sm:rounded-3xl"
       >
-        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
               Detalle del turno
@@ -96,7 +96,7 @@ export function AppointmentDetailModal({
           </button>
         </header>
 
-        <div className="space-y-4 px-5 py-5">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5">
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-2xl border border-line bg-bg/60 px-3 py-3">
               <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
@@ -157,7 +157,7 @@ export function AppointmentDetailModal({
           </div>
         </div>
 
-        <footer className="space-y-2 border-t border-line px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <footer className="shrink-0 space-y-2 border-t border-line px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="flex flex-col gap-2">
             <button
               type="button"

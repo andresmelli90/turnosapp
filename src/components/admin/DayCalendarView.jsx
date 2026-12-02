@@ -20,8 +20,8 @@ import {
 
 const ROW_H = 40;
 const SLOT_MIN = 30;
-const TIME_W = 52;
-const STATION_MIN_W = 140;
+const TIME_W = 48;
+const STATION_MIN_W = 120;
 
 const STATION_COLORS = [
   "bg-accent-soft border-accent/40 text-fg",
@@ -118,7 +118,7 @@ function StationHeaderCell({ station, onRename }) {
           }}
           aria-label="Guardar nombre"
           title="Guardar"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-ok text-white disabled:opacity-50"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ok text-white disabled:opacity-50"
         >
           <Check className="h-3.5 w-3.5" />
         </button>
@@ -132,7 +132,7 @@ function StationHeaderCell({ station, onRename }) {
           }}
           aria-label="Cancelar edición"
           title="Cancelar"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-bg text-muted hover:text-fg"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-bg text-muted hover:text-fg"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -154,7 +154,7 @@ function StationHeaderCell({ station, onRename }) {
         }}
         aria-label={`Renombrar ${station.name}`}
         title="Renombrar puesto"
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-muted opacity-100 transition hover:border-line hover:bg-bg hover:text-accent-text sm:opacity-0 sm:group-hover:opacity-100"
+        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-transparent text-muted opacity-100 transition hover:border-line hover:bg-bg hover:text-accent-text sm:h-7 sm:w-7 sm:opacity-0 sm:group-hover:opacity-100"
       >
         <Edit3 className="h-3.5 w-3.5" />
       </button>

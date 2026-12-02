@@ -89,7 +89,7 @@ export function MonthCalendarView({
               return (
                 <div
                   key={d.iso}
-                  className={`min-h-[64px] border-b border-r border-line p-1 last:border-r-0 sm:min-h-[100px] sm:p-1.5 ${
+                  className={`min-h-[72px] border-b border-r border-line p-1 last:border-r-0 sm:min-h-[100px] sm:p-1.5 ${
                     !d.inMonth ? "bg-bg/40" : "bg-surface"
                   } ${isSelected ? "ring-1 ring-inset ring-accent/50" : ""}`}
                 >
@@ -97,7 +97,7 @@ export function MonthCalendarView({
                     <button
                       type="button"
                       onClick={() => onOpenWeek?.(d.iso)}
-                      className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${
+                      className={`flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold sm:h-7 sm:w-7 ${
                         isToday
                           ? "bg-accent text-accent-fg"
                           : d.inMonth
@@ -111,11 +111,11 @@ export function MonthCalendarView({
                     <button
                       type="button"
                       onClick={() => onAddDay?.(d.iso)}
-                      className="rounded-md p-0.5 text-muted opacity-70 hover:bg-accent-soft hover:text-accent-text hover:opacity-100"
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted opacity-80 hover:bg-accent-soft hover:text-accent-text hover:opacity-100 sm:h-7 sm:w-7"
                       title="Agendar en este día"
                       aria-label={`Agendar el ${d.iso}`}
                     >
-                      <Plus className="h-3.5 w-3.5" />
+                      <Plus className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </button>
                   </div>
 

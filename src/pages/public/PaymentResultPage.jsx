@@ -18,7 +18,10 @@ const page = {
 const card = {
   maxWidth: 420,
   margin: "0 auto",
-  padding: "28px 20px 40px",
+  paddingTop: "max(28px, env(safe-area-inset-top, 0px))",
+  paddingRight: 20,
+  paddingBottom: "max(40px, calc(24px + env(safe-area-inset-bottom, 0px)))",
+  paddingLeft: 20,
 };
 const box = {
   background: "#ffffff",

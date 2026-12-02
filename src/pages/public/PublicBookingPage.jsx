@@ -299,7 +299,7 @@ export function PublicBookingPage() {
   }
 
   return (
-    <main className="min-h-screen bg-bg pb-44 text-fg">
+    <main className="safe-top min-h-screen bg-bg pb-[calc(11.5rem+env(safe-area-inset-bottom,0px))] text-fg">
       <div className="mx-auto max-w-md space-y-7 px-4 pt-6">
         {header}
 

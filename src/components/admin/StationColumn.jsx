@@ -33,7 +33,7 @@ export function StationColumn({
   }
 
   const iconBtn =
-    "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line/80 bg-bg/70 text-muted transition hover:border-accent/50 hover:bg-surface hover:text-accent-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
+    "inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line/80 bg-bg/70 text-muted transition hover:border-accent/50 hover:bg-surface hover:text-accent-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 sm:h-8 sm:w-8";
 
   return (
     <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-line/80 bg-surface shadow-sm shadow-black/[0.025] transition-shadow hover:shadow-md">
@@ -108,7 +108,7 @@ export function StationColumn({
                 onClick={() => onAdd(station.id)}
                 aria-label={`Agendar en ${station.name}`}
                 title="Agendar turno"
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-xs font-bold text-accent-fg shadow-sm shadow-accent/15 transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-accent px-2.5 text-xs font-bold text-accent-fg shadow-sm shadow-accent/15 transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 sm:h-8"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden />
                 <span className="hidden sm:inline">Agregar</span>

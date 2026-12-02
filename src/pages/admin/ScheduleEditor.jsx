@@ -132,24 +132,26 @@ export function ScheduleEditor({
                 </label>
 
                 {row.enabled ? (
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="time"
-                      value={row.start_time}
-                      onChange={(e) =>
-                        updateTime(row.day_of_week, "start_time", e.target.value)
-                      }
-                      className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
-                    />
-                    <span className="text-xs text-muted">a</span>
-                    <input
-                      type="time"
-                      value={row.end_time}
-                      onChange={(e) =>
-                        updateTime(row.day_of_week, "end_time", e.target.value)
-                      }
-                      className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
-                    />
+                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="time"
+                        value={row.start_time}
+                        onChange={(e) =>
+                          updateTime(row.day_of_week, "start_time", e.target.value)
+                        }
+                        className="min-h-10 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 sm:min-h-0 sm:flex-none sm:py-1 sm:text-xs"
+                      />
+                      <span className="text-xs text-muted">a</span>
+                      <input
+                        type="time"
+                        value={row.end_time}
+                        onChange={(e) =>
+                          updateTime(row.day_of_week, "end_time", e.target.value)
+                        }
+                        className="min-h-10 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 sm:min-h-0 sm:flex-none sm:py-1 sm:text-xs"
+                      />
+                    </div>
                     {invalidRange && (
                       <span className="text-[11px] text-bad">Fin debe ser mayor</span>
                     )}
