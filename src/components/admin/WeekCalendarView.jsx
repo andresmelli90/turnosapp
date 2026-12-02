@@ -172,7 +172,7 @@ export function WeekCalendarView({
               <div className="grid" style={{ gridTemplateColumns: gridCols }}>
                 {/* Eje horario sticky */}
                 <div
-                  className="sticky left-0 z-10 border-r border-line bg-surface"
+                  className="sticky left-0 z-20 border-r border-line bg-surface"
                   style={{ height: totalH, width: TIME_W }}
                 >
                   {slots.map((m) => {
@@ -244,7 +244,7 @@ export function WeekCalendarView({
                               e.stopPropagation();
                               onAppointmentClick?.(app);
                             }}
-                            className={`absolute z-10 overflow-hidden rounded-md border px-1 py-0.5 text-left shadow-sm transition hover:brightness-95 ${color}`}
+                            className={`absolute z-[1] overflow-hidden rounded-md border px-1 py-0.5 text-left shadow-sm transition hover:brightness-95 ${color}`}
                             style={{
                               top: Math.max(0, top + 1),
                               height: Math.min(height, totalH - top - 2),
