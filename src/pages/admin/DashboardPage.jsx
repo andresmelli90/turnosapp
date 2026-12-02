@@ -13,8 +13,6 @@ import {
   Clock3,
   ExternalLink,
   LogOut,
-  Mail,
-  MessageCircle,
   Moon,
   Plus,
   Settings,
@@ -72,7 +70,7 @@ function loadViewMode() {
   } catch {
     /* noop */
   }
-  return "stations";
+  return "day";
 }
 
 export function DashboardPage() {
@@ -610,25 +608,6 @@ export function DashboardPage() {
     [openBookingModal, selectedDate]
   );
 
-  /** Abre WhatsApp para los turnos del día visible sin recordatorio. */
-  const handleRemindPending = useCallback(async () => {
-    const pending = dayAppointments.filter(
-      (a) =>
-        !a.reminder_sent &&
-        a.client_phone &&
-        a.client_phone !== "Sin teléfono"
-    );
-    if (pending.length === 0) {
-      toast.info("No hay recordatorios de WhatsApp pendientes en este día.");
-      return;
-    }
-    const stationName = (id) => stations.find((s) => s.id === id)?.name ?? "puesto";
-    for (const app of pending) {
-      await handleRemind(app, stationName(app.station_id));
-    }
-    toast.success(`${pending.length} WhatsApp(s) abiertos.`);
-  }, [dayAppointments, stations, handleRemind, toast]);
-
   const stateOf = useCallback(
     (nextId) => (app) => {
       if (!isToday) return "later";
@@ -714,29 +693,6 @@ export function DashboardPage() {
             >
               <Plus className="h-4 w-4" aria-hidden />
               <span>Nuevo turno</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setConfirm({ kind: "emails" })}
-              disabled={sendingEmails || confirming}
-              className={headerBtn}
-              title="Enviar emails de recordatorio para mañana"
-            >
-              <Mail className="h-4 w-4 text-accent-text" aria-hidden />
-              <span className="hidden lg:inline">
-                {sendingEmails ? "Enviando…" : "Emails mañana"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRemindPending}
-              className={headerBtn}
-              title="Abrir WhatsApp para turnos sin recordatorio (día visible)"
-            >
-              <MessageCircle className="h-4 w-4 text-accent-text" aria-hidden />
-              <span className="hidden lg:inline">WhatsApp</span>
             </button>
 
             <a
