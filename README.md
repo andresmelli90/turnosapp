@@ -19,6 +19,9 @@ En el SQL Editor de Supabase, en este orden:
 2. `supabase/migrations/20261130_hardening_and_payments.sql` (RPCs de reserva + Mercado Pago)
 3. `supabase/migrations/20261202_product_improvements.sql` (cancelación, agenda manual, refunds, staff, analytics, cron)
 4. `supabase/migrations/20261203_appointment_emails.sql` (email del cliente + flags de envío)
+5. `supabase/migrations/20261203b_payment_result_page.sql`
+6. `supabase/migrations/20261203c_delete_station.sql`
+7. `supabase/migrations/20261203e_station_schedule_mode.sql` (horario general vs propio por puesto)
 
 La migración `20261202` intenta programar `expire_pending_appointments()` cada 5 minutos con `pg_cron` (si el plan lo permite).
 

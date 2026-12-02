@@ -237,6 +237,7 @@ export function DashboardPage() {
     appointments,
     setStations,
     cancelAppointment,
+    cancelDayAppointments,
     markReminderSent,
     markEmailReminderSent,
     markDepositPaid,
@@ -528,6 +529,48 @@ export function DashboardPage() {
     try {
       if (confirm.kind === "emails") {
         await sendEmailReminders();
+      } else if (confirm.kind === "cancel-day") {
+        const reason = String(cancelReasonRef.current?.value ?? "")
+          .trim()
+          .slice(0, 500);
+        const cancelled = await cancelDayAppointments(confirm.date);
+        const withEmail = cancelled.filter((a) => a.client_email);
+        let mailed = 0;
+        let mailFailed = 0;
+        if (withEmail.length > 0) {
+          const results = await Promise.allSettled(
+            withEmail.map((app) =>
+              supabase.functions.invoke("send-appointment-email", {
+                body: {
+                  appointmentId: app.id,
+                  type: "cancellation",
+                  reason: reason || undefined,
+                },
+              })
+            )
+          );
+          for (const r of results) {
+            if (r.status === "fulfilled" && !r.value.error && !r.value.data?.error) mailed++;
+            else mailFailed++;
+          }
+        }
+        const n = cancelled.length;
+        toast.success(
+          n === 1 ? "Se canceló 1 turno del día." : `Se cancelaron ${n} turnos del día.`
+        );
+        if (withEmail.length > 0) {
+          if (mailFailed === 0) {
+            toast.success(
+              mailed === 1
+                ? "Se avisó al cliente por email."
+                : `Se avisó a ${mailed} clientes por email.`
+            );
+          } else if (mailed === 0) {
+            toast.error("No se pudieron enviar los emails de cancelación.");
+          } else {
+            toast.error(`${mailFailed} email(s) no se pudieron enviar.`);
+          }
+        }
       } else if (confirm.kind === "cancel") {
         const app = confirm.app;
         const reason = String(cancelReasonRef.current?.value ?? "")
@@ -600,6 +643,9 @@ export function DashboardPage() {
   const handleCancelApp = useCallback((app) => {
     setConfirm({ kind: "cancel", app });
   }, []);
+  const handleCancelDay = useCallback(() => {
+    setConfirm({ kind: "cancel-day", date: selectedDate, count: dayAppointments.length });
+  }, [selectedDate, dayAppointments.length]);
   const handleCloseDetail = useCallback(() => setDetailApp(null), []);
   const handleCloseBookingModal = useCallback(() => {
     setModal({ open: false, stationId: "", date: null, time: "10:00" });
@@ -1047,6 +1093,8 @@ export function DashboardPage() {
               filters={viewMode === "stations" ? filters : undefined}
               activeFilter={filter}
               onFilter={setFilter}
+              dayCount={dayAppointments.length}
+              onCancelDay={handleCancelDay}
             />
           </section>
         )}
@@ -1268,50 +1316,62 @@ export function DashboardPage() {
       <ConfirmDialog
         open={Boolean(confirm)}
         loading={confirming || sendingEmails}
-        danger={confirm?.kind === "cancel" || confirm?.kind === "refund"}
+        danger={
+          confirm?.kind === "cancel" ||
+          confirm?.kind === "cancel-day" ||
+          confirm?.kind === "refund"
+        }
         title={
           confirm?.kind === "emails"
             ? "¿Enviar emails de mañana?"
-            : confirm?.kind === "cancel"
-              ? "¿Cancelar este turno?"
-              : confirm?.kind === "refund"
-                ? "¿Marcar la seña como devuelta?"
-                : "¿Marcar la seña como paga?"
+            : confirm?.kind === "cancel-day"
+              ? "¿Cancelar todos los turnos del día?"
+              : confirm?.kind === "cancel"
+                ? "¿Cancelar este turno?"
+                : confirm?.kind === "refund"
+                  ? "¿Marcar la seña como devuelta?"
+                  : "¿Marcar la seña como paga?"
         }
         description={
           confirm?.kind === "emails"
             ? "Se enviará un recordatorio por email a los clientes con turno mañana que todavía no lo recibieron."
-            : confirm?.kind === "cancel"
-              ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}${
-                  confirm.app.client_email
-                    ? " · Se enviará un email al cliente."
-                    : " · Sin email: no se podrá avisar."
-                }`
-              : confirm
-                ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}`
-                : ""
+            : confirm?.kind === "cancel-day"
+              ? `Se van a cancelar ${confirm.count} ${
+                  confirm.count === 1 ? "turno" : "turnos"
+                } del ${formatLongDate(confirm.date)}. Los clientes con email recibirán un aviso.`
+              : confirm?.kind === "cancel"
+                ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}${
+                    confirm.app.client_email
+                      ? " · Se enviará un email al cliente."
+                      : " · Sin email: no se podrá avisar."
+                  }`
+                : confirm
+                  ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}`
+                  : ""
         }
         confirmLabel={
           confirm?.kind === "emails"
             ? "Sí, enviar emails"
-            : confirm?.kind === "cancel"
-              ? "Sí, cancelar turno"
-              : confirm?.kind === "refund"
-                ? "Sí, ya la devolví"
-                : "Sí, marcar paga"
+            : confirm?.kind === "cancel-day"
+              ? "Sí, cancelar todos"
+              : confirm?.kind === "cancel"
+                ? "Sí, cancelar turno"
+                : confirm?.kind === "refund"
+                  ? "Sí, ya la devolví"
+                  : "Sí, marcar paga"
         }
         cancelLabel="Volver"
         onConfirm={runConfirm}
         onCancel={handleCloseConfirm}
       >
-        {confirm?.kind === "cancel" && (
+        {(confirm?.kind === "cancel" || confirm?.kind === "cancel-day") && (
           <div>
             <label htmlFor="cancel-reason" className="mb-1.5 block text-xs font-semibold text-fg">
               Motivo{" "}
               <span className="font-normal text-muted">(opcional, va en el email)</span>
             </label>
             <textarea
-              key={confirm.app.id}
+              key={confirm.kind === "cancel" ? confirm.app.id : `day-${confirm.date}`}
               id="cancel-reason"
               ref={cancelReasonRef}
               rows={3}

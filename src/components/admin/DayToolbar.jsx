@@ -1,5 +1,11 @@
 import { useRef } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, CalendarCheck2 } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  CalendarCheck2,
+  Ban,
+} from "lucide-react";
 import { formatDisplayDate } from "../../lib/dates";
 
 const navButton =
@@ -14,6 +20,8 @@ export function DayToolbar({
   filters,
   activeFilter,
   onFilter,
+  dayCount = 0,
+  onCancelDay,
 }) {
   const dateInputRef = useRef(null);
 
@@ -91,6 +99,17 @@ export function DayToolbar({
             {quick(todayIso, "Hoy", CalendarCheck2)}
             {quick(tomorrowIso, "Mañana")}
           </div>
+
+          {dayCount > 0 && typeof onCancelDay === "function" && (
+            <button
+              type="button"
+              onClick={onCancelDay}
+              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-bad/35 bg-bad-soft/40 px-3 py-2 text-xs font-bold text-bad transition hover:border-bad/60 hover:bg-bad-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/40"
+            >
+              <Ban className="h-3.5 w-3.5" aria-hidden />
+              Cancelar todos ({dayCount})
+            </button>
+          )}
         </div>
 
         {Array.isArray(filters) && filters.length > 0 && (
