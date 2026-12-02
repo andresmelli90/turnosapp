@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Clock, Save, Check } from "lucide-react";
 
 const INPUT_CLASS =
@@ -17,9 +17,9 @@ const DAYS = [
   { day_of_week: 0, label: "Domingo" },
 ];
 
-function buildDayRows(schedules, targetStationId) {
+function buildDayRows(schedules, sourceStationId) {
   const filtered = schedules.filter((s) =>
-    targetStationId === "general" ? s.station_id === null : s.station_id === targetStationId
+    sourceStationId === "general" ? s.station_id === null : s.station_id === sourceStationId
   );
 
   return DAYS.map((d) => {
@@ -34,6 +34,10 @@ function buildDayRows(schedules, targetStationId) {
   });
 }
 
+function stationHasCustom(schedules, stationId) {
+  return schedules.some((s) => s.station_id === stationId);
+}
+
 export function ScheduleEditor({
   stations = [],
   schedules = [],
@@ -41,12 +45,44 @@ export function ScheduleEditor({
   saving = false,
 }) {
   const [targetStationId, setTargetStationId] = useState("general");
+  const [useGeneral, setUseGeneral] = useState(true);
   const [rows, setRows] = useState(() => buildDayRows(schedules, "general"));
   const [savedFeedback, setSavedFeedback] = useState(false);
 
+  const isStationTarget = targetStationId !== "general";
+
+  const generalPreview = useMemo(
+    () => buildDayRows(schedules, "general"),
+    [schedules]
+  );
+
+  // Al cambiar puesto o al refrescar schedules: sincronizar modo + filas
   useEffect(() => {
-    setRows(buildDayRows(schedules, targetStationId));
+    if (targetStationId === "general") {
+      setUseGeneral(true);
+      setRows(buildDayRows(schedules, "general"));
+      return;
+    }
+    const custom = stationHasCustom(schedules, targetStationId);
+    setUseGeneral(!custom);
+    setRows(
+      custom
+        ? buildDayRows(schedules, targetStationId)
+        : buildDayRows(schedules, "general")
+    );
   }, [schedules, targetStationId]);
+
+  function handleToggleUseGeneral(checked) {
+    setUseGeneral(checked);
+    if (checked) {
+      setRows(buildDayRows(schedules, "general"));
+    } else if (!stationHasCustom(schedules, targetStationId)) {
+      // Arranca copiando el general como plantilla editable
+      setRows(buildDayRows(schedules, "general"));
+    } else {
+      setRows(buildDayRows(schedules, targetStationId));
+    }
+  }
 
   function toggleDay(dayOfWeek) {
     setRows((prev) =>
@@ -62,6 +98,14 @@ export function ScheduleEditor({
 
   async function handleSubmit(e) {
     e.preventDefault();
+
+    if (isStationTarget && useGeneral) {
+      await onSaveSchedules(targetStationId, []);
+      setSavedFeedback(true);
+      setTimeout(() => setSavedFeedback(false), 2500);
+      return;
+    }
+
     const activeBlocks = rows
       .filter((r) => r.enabled && r.start_time < r.end_time)
       .map((r) => ({
@@ -75,6 +119,9 @@ export function ScheduleEditor({
     setSavedFeedback(true);
     setTimeout(() => setSavedFeedback(false), 2500);
   }
+
+  const showDayEditor = !isStationTarget || !useGeneral;
+  const showGeneralPreview = isStationTarget && useGeneral;
 
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
@@ -100,69 +147,115 @@ export function ScheduleEditor({
         </select>
       </div>
 
-      <p className="text-xs text-muted">
-        {targetStationId === "general"
-          ? "Aplica a todas las estaciones que no tengan un horario individual definido."
-          : "Sobrescribe el horario general únicamente para esta estación."}
-      </p>
+      {isStationTarget ? (
+        <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-bg p-3.5">
+          <input
+            type="checkbox"
+            checked={useGeneral}
+            onChange={(e) => handleToggleUseGeneral(e.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded accent-accent"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-fg">
+              Usar horario general del local
+            </span>
+            <span className="mt-0.5 block text-xs text-muted">
+              {useGeneral
+                ? "Este puesto sigue el horario general. Desmarcá para definir uno propio."
+                : "Este puesto usa su propio horario. Los días sin marcar quedan cerrados (no hereda el general)."}
+            </span>
+          </span>
+        </label>
+      ) : (
+        <p className="text-xs text-muted">
+          Aplica a todos los puestos que usen el horario general del local.
+        </p>
+      )}
+
+      {showGeneralPreview && (
+        <div className="rounded-xl border border-dashed border-line bg-bg/60 px-4 py-3">
+          <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted">
+            Vista del horario general
+          </p>
+          <ul className="space-y-1.5">
+            {generalPreview.map((row) => (
+              <li
+                key={row.day_of_week}
+                className="flex items-center justify-between gap-3 text-xs"
+              >
+                <span className={row.enabled ? "font-medium text-fg" : "text-muted"}>
+                  {row.label}
+                </span>
+                <span className="tabular-nums text-muted">
+                  {row.enabled
+                    ? `${row.start_time} – ${row.end_time}`
+                    : "Cerrado"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-2.5">
-        <div className="divide-y divide-line rounded-xl border border-line bg-bg">
-          {rows.map((row) => {
-            const invalidRange = row.enabled && row.start_time >= row.end_time;
-            return (
-              <div
-                key={row.day_of_week}
-                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
-              >
-                <label className="flex items-center gap-2.5 cursor-pointer select-none min-w-[120px]">
-                  <input
-                    type="checkbox"
-                    checked={row.enabled}
-                    onChange={() => toggleDay(row.day_of_week)}
-                    className="h-4 w-4 rounded accent-accent"
-                  />
-                  <span
-                    className={`text-sm font-medium ${
-                      row.enabled ? "text-fg" : "text-muted"
-                    }`}
-                  >
-                    {row.label}
-                  </span>
-                </label>
+        {showDayEditor && (
+          <div className="divide-y divide-line rounded-xl border border-line bg-bg">
+            {rows.map((row) => {
+              const invalidRange = row.enabled && row.start_time >= row.end_time;
+              return (
+                <div
+                  key={row.day_of_week}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <label className="flex min-w-[120px] cursor-pointer select-none items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={row.enabled}
+                      onChange={() => toggleDay(row.day_of_week)}
+                      className="h-4 w-4 rounded accent-accent"
+                    />
+                    <span
+                      className={`text-sm font-medium ${
+                        row.enabled ? "text-fg" : "text-muted"
+                      }`}
+                    >
+                      {row.label}
+                    </span>
+                  </label>
 
-                {row.enabled ? (
-                  <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="time"
-                        value={row.start_time}
-                        onChange={(e) =>
-                          updateTime(row.day_of_week, "start_time", e.target.value)
-                        }
-                        className="min-h-10 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 sm:min-h-0 sm:flex-none sm:py-1 sm:text-xs"
-                      />
-                      <span className="text-xs text-muted">a</span>
-                      <input
-                        type="time"
-                        value={row.end_time}
-                        onChange={(e) =>
-                          updateTime(row.day_of_week, "end_time", e.target.value)
-                        }
-                        className="min-h-10 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 sm:min-h-0 sm:flex-none sm:py-1 sm:text-xs"
-                      />
+                  {row.enabled ? (
+                    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="time"
+                          value={row.start_time}
+                          onChange={(e) =>
+                            updateTime(row.day_of_week, "start_time", e.target.value)
+                          }
+                          className="min-h-10 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 sm:min-h-0 sm:flex-none sm:py-1 sm:text-xs"
+                        />
+                        <span className="text-xs text-muted">a</span>
+                        <input
+                          type="time"
+                          value={row.end_time}
+                          onChange={(e) =>
+                            updateTime(row.day_of_week, "end_time", e.target.value)
+                          }
+                          className="min-h-10 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 sm:min-h-0 sm:flex-none sm:py-1 sm:text-xs"
+                        />
+                      </div>
+                      {invalidRange && (
+                        <span className="text-[11px] text-bad">Fin debe ser mayor</span>
+                      )}
                     </div>
-                    {invalidRange && (
-                      <span className="text-[11px] text-bad">Fin debe ser mayor</span>
-                    )}
-                  </div>
-                ) : (
-                  <span className="text-xs text-muted">Cerrado</span>
-                )}
-              </div>
-            );
-          })}
-        </div>
+                  ) : (
+                    <span className="text-xs text-muted">Cerrado</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="flex items-center justify-end gap-3 pt-1">
           {savedFeedback && (
@@ -173,7 +266,11 @@ export function ScheduleEditor({
           )}
           <button type="submit" disabled={saving} className={`${PRIMARY_BTN} text-xs py-2`}>
             <Save className="h-3.5 w-3.5" />
-            {saving ? "Guardando..." : "Guardar horarios"}
+            {saving
+              ? "Guardando..."
+              : isStationTarget && useGeneral
+                ? "Usar horario general"
+                : "Guardar horarios"}
           </button>
         </div>
       </form>

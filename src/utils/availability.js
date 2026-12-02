@@ -19,10 +19,21 @@ function isBlocking(appt, nowMs) {
   return true;
 }
 
-/** Horarios que aplican a una estación: los propios o, si no tiene, los generales del local. */
+/**
+ * Horarios de un puesto para un día.
+ * Si el puesto tiene cualquier horario propio, usa solo esos (días sin fila = cerrado).
+ * Si no tiene ninguno, hereda el horario general del local.
+ */
 export function schedulesForStation(schedules, stationId, dayOfWeek) {
-  const own = schedules.filter((s) => s.day_of_week === dayOfWeek && s.station_id === stationId);
-  return own.length > 0 ? own : schedules.filter((s) => s.day_of_week === dayOfWeek && s.station_id === null);
+  const hasCustom = schedules.some((s) => s.station_id === stationId);
+  if (hasCustom) {
+    return schedules.filter(
+      (s) => s.day_of_week === dayOfWeek && s.station_id === stationId
+    );
+  }
+  return schedules.filter(
+    (s) => s.day_of_week === dayOfWeek && s.station_id === null
+  );
 }
 
 /** Intervalos abiertos fusionados [{ start, end }] en minutos para un puesto/día. */

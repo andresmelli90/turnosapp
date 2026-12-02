@@ -276,6 +276,26 @@ export function useAdminDashboard(
     setAppointments((prev) => prev.filter((a) => a.id !== appointmentId));
   }
 
+  /** Cancela todos los turnos activos de una fecha. Devuelve las filas canceladas (para avisar por email). */
+  async function cancelDayAppointments(date) {
+    if (!tenant?.id) throw new Error("No se encontró el comercio activo.");
+    const toCancel = appointments.filter((a) => a.date === date);
+    if (toCancel.length === 0) return [];
+
+    const ids = toCancel.map((a) => a.id);
+    const { error: cancelErr } = await supabase
+      .from("appointments")
+      .update({ status: "cancelled" })
+      .eq("tenant_id", tenant.id)
+      .eq("date", date)
+      .neq("status", "cancelled")
+      .in("id", ids);
+    if (cancelErr) throw new Error("No se pudieron cancelar los turnos del día.");
+
+    setAppointments((prev) => prev.filter((a) => a.date !== date));
+    return toCancel;
+  }
+
   async function markReminderSent(appointmentId) {
     const { error: updateErr } = await supabase
       .from("appointments")
@@ -355,6 +375,7 @@ export function useAdminDashboard(
     appointments,
     setStations,
     cancelAppointment,
+    cancelDayAppointments,
     markReminderSent,
     markEmailReminderSent,
     markDepositPaid,
