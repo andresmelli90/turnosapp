@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ChevronLeft, ChevronRight, Edit3, Plus, X } from "lucide-react";
 import {
   formatLongDate,
@@ -54,26 +55,67 @@ function hourLabel(minutes) {
   return `${String(h).padStart(2, "0")}:00`;
 }
 
+function isMobileViewport() {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(max-width: 767px)").matches;
+}
+
 function StationHeaderCell({ station, onRename }) {
   const [editing, setEditing] = useState(false);
+  const [mobileModal, setMobileModal] = useState(false);
   const [name, setName] = useState(station.name);
   const [saving, setSaving] = useState(false);
+  const inputRef = useRef(null);
 
   useEffect(() => {
-    if (!editing) setName(station.name);
-  }, [station.name, editing]);
+    if (!editing && !mobileModal) setName(station.name);
+  }, [station.name, editing, mobileModal]);
+
+  useEffect(() => {
+    if (!mobileModal) return;
+    const t = requestAnimationFrame(() => inputRef.current?.focus());
+    const onKey = (e) => {
+      if (e.key === "Escape" && !saving) closeMobile();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      cancelAnimationFrame(t);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [mobileModal, saving]);
+
+  function closeMobile() {
+    setName(station.name);
+    setMobileModal(false);
+  }
+
+  function closeInline() {
+    setName(station.name);
+    setEditing(false);
+  }
+
+  function startEdit(e) {
+    e.stopPropagation();
+    setName(station.name);
+    if (isMobileViewport()) setMobileModal(true);
+    else setEditing(true);
+  }
 
   async function save() {
     const nextName = name.trim();
     if (!nextName || !onRename) return;
     if (nextName === station.name) {
       setEditing(false);
+      setMobileModal(false);
       return;
     }
     setSaving(true);
     const ok = await onRename(station.id, nextName);
     setSaving(false);
-    if (ok) setEditing(false);
+    if (ok) {
+      setEditing(false);
+      setMobileModal(false);
+    }
   }
 
   if (!onRename) {
@@ -87,78 +129,153 @@ function StationHeaderCell({ station, onRename }) {
     );
   }
 
-  if (editing) {
-    return (
-      <div className="flex items-center gap-1 border-r border-line px-1.5 py-1.5 last:border-r-0">
-        <input
-          autoFocus
-          value={name}
-          disabled={saving}
-          aria-label={`Nombre de ${station.name}`}
-          onChange={(e) => setName(e.target.value)}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              save();
-            }
-            if (e.key === "Escape") {
-              setName(station.name);
-              setEditing(false);
-            }
-          }}
-          className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-2 py-1.5 text-xs font-semibold text-fg outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
-        />
-        <button
-          type="button"
-          disabled={saving || !name.trim()}
-          onClick={(e) => {
-            e.stopPropagation();
-            save();
-          }}
-          aria-label="Guardar nombre"
-          title="Guardar"
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ok text-white disabled:opacity-50"
-        >
-          <Check className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={(e) => {
-            e.stopPropagation();
-            setName(station.name);
-            setEditing(false);
-          }}
-          aria-label="Cancelar edición"
-          title="Cancelar"
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-bg text-muted hover:text-fg"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    );
-  }
-
   return (
-    <div className="group flex items-center justify-center gap-1 border-r border-line px-1.5 py-2 last:border-r-0">
-      <p className="min-w-0 truncate text-center text-xs font-bold text-fg" title={station.name}>
-        {station.name}
-      </p>
-      <button
-        type="button"
-        onClick={(e) => {
-          e.stopPropagation();
-          setName(station.name);
-          setEditing(true);
-        }}
-        aria-label={`Renombrar ${station.name}`}
-        title="Renombrar puesto"
-        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-transparent text-muted opacity-100 transition hover:border-line hover:bg-bg hover:text-accent-text sm:h-7 sm:w-7 sm:opacity-0 sm:group-hover:opacity-100"
-      >
-        <Edit3 className="h-3.5 w-3.5" />
-      </button>
-    </div>
+    <>
+      {editing ? (
+        <div className="flex items-center gap-1 border-r border-line px-1.5 py-1.5 last:border-r-0">
+          <input
+            autoFocus
+            value={name}
+            disabled={saving}
+            aria-label={`Nombre de ${station.name}`}
+            onChange={(e) => setName(e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                save();
+              }
+              if (e.key === "Escape") closeInline();
+            }}
+            className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-2 py-1.5 text-xs font-semibold text-fg outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
+          />
+          <button
+            type="button"
+            disabled={saving || !name.trim()}
+            onClick={(e) => {
+              e.stopPropagation();
+              save();
+            }}
+            aria-label="Guardar nombre"
+            title="Guardar"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-ok text-white disabled:opacity-50"
+          >
+            <Check className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={(e) => {
+              e.stopPropagation();
+              closeInline();
+            }}
+            aria-label="Cancelar edición"
+            title="Cancelar"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-bg text-muted hover:text-fg"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      ) : (
+        <div className="group flex items-center justify-center gap-1 border-r border-line px-1.5 py-2 last:border-r-0">
+          <p className="min-w-0 truncate text-center text-xs font-bold text-fg" title={station.name}>
+            {station.name}
+          </p>
+          <button
+            type="button"
+            onClick={startEdit}
+            aria-label={`Renombrar ${station.name}`}
+            title="Renombrar puesto"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-transparent text-muted opacity-100 transition hover:border-line hover:bg-bg hover:text-accent-text sm:h-7 sm:w-7 sm:opacity-0 sm:group-hover:opacity-100"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {mobileModal &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[95] flex items-end justify-center bg-black/60 md:hidden"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget && !saving) closeMobile();
+            }}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={`rename-station-${station.id}`}
+              className="pop-in w-full max-w-md rounded-t-3xl border border-line bg-surface p-5 shadow-2xl pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                    Renombrar puesto
+                  </p>
+                  <h2
+                    id={`rename-station-${station.id}`}
+                    className="mt-0.5 truncate text-base font-extrabold text-fg"
+                  >
+                    {station.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={closeMobile}
+                  aria-label="Cerrar"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line text-muted hover:text-fg"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <label
+                htmlFor={`rename-input-${station.id}`}
+                className="mb-1.5 block text-xs font-semibold text-fg"
+              >
+                Nuevo nombre
+              </label>
+              <input
+                ref={inputRef}
+                id={`rename-input-${station.id}`}
+                type="text"
+                value={name}
+                disabled={saving}
+                onChange={(e) => setName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    save();
+                  }
+                }}
+                className="w-full rounded-xl border border-line bg-bg px-3.5 py-3 text-base font-semibold text-fg outline-none focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:opacity-60"
+              />
+
+              <div className="mt-4 flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={saving || !name.trim()}
+                  onClick={save}
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-fg disabled:opacity-50"
+                >
+                  {saving ? "Guardando…" : "Guardar"}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={closeMobile}
+                  className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-fg disabled:opacity-50"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
   );
 }
 
