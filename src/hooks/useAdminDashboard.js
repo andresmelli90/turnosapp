@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 const SELECT =
-  "id, tenant_id, station_id, service_id, client_name, client_phone, client_email, custom_fields, date, start_time, end_time, status, payment_status, deposit_amount, deposit_method, transfer_reported_at, transfer_reference, expires_at, reminder_sent, email_reminder_sent_at, cancel_token, services(name, duration_minutes, price)";
+  "id, tenant_id, station_id, service_id, client_name, client_phone, client_email, custom_fields, date, start_time, end_time, status, payment_status, deposit_amount, deposit_method, transfer_reported_at, transfer_reference, expires_at, reminder_sent, email_reminder_sent_at, cancel_token, booking_code, services(name, duration_minutes, price)";
 
 const TENANT_SELECT =
   "id, business_name, slug, phone, timezone, allow_station_choice, require_deposit, default_deposit_amount, booking_window_days, subscription_plan, subscription_status, logo_url, address, notify_email, ask_client_email, require_client_email, ask_client_phone, require_client_phone, alias_transfer_enabled, transfer_alias, mp_connected_at";
@@ -38,8 +38,17 @@ const MANUAL_ERRORS = {
   invalid_custom_field: "Completá los campos adicionales del cliente.",
   station_not_found: "El puesto elegido no está disponible.",
   service_not_found: "El servicio elegido no está disponible.",
+  appointment_not_found: "No encontramos ese turno.",
+  appointment_cancelled: "Ese turno ya está cancelado.",
+  schedule_blocked: "Ese horario está bloqueado (feriado o cierre especial).",
   forbidden: "No tenés permiso para agendar en este comercio.",
 };
+
+function mapRpcError(rpcErr, fallback) {
+  const msg = String(rpcErr?.message || "");
+  const key = Object.keys(MANUAL_ERRORS).find((k) => msg.includes(k));
+  return new Error(key ? MANUAL_ERRORS[key] : fallback);
+}
 
 /**
  * @param {string} selectedDate
@@ -58,6 +67,7 @@ export function useAdminDashboard(
   const [services, setServices] = useState([]);
   const [schedules, setSchedules] = useState([]);
   const [schedulesCount, setSchedulesCount] = useState(0);
+  const [scheduleBlocks, setScheduleBlocks] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [pendingTransferConfirmations, setPendingTransferConfirmations] = useState([]);
   const [clientFields, setClientFields] = useState([]);
@@ -114,7 +124,7 @@ export function useAdminDashboard(
 
       if (!tenantData) throw new Error("No se encontró un comercio asociado a esta cuenta.");
 
-      const [stRes, srvRes, schRes, fieldsRes] = await Promise.all([
+      const [stRes, srvRes, schRes, fieldsRes, blocksRes] = await Promise.all([
         supabase
           .from("stations")
           .select(STATION_SELECT)
@@ -136,6 +146,13 @@ export function useAdminDashboard(
           .select("id, field_key, label, field_type, required, options, sort_order, is_active")
           .eq("tenant_id", tenantData.id)
           .order("sort_order"),
+        supabase
+          .from("schedule_blocks")
+          .select(
+            "id, tenant_id, station_id, start_date, end_date, start_time, end_time, title"
+          )
+          .eq("tenant_id", tenantData.id)
+          .order("start_date"),
       ]);
       if (stRes.error) throw new Error("No se pudieron cargar los puestos.");
       if (srvRes.error) throw new Error("No se pudieron cargar los servicios.");
@@ -146,6 +163,7 @@ export function useAdminDashboard(
       setServices(srvRes.data ?? []);
       setSchedules(schRes.data ?? []);
       setSchedulesCount((schRes.data ?? []).length);
+      setScheduleBlocks(blocksRes.error ? [] : blocksRes.data ?? []);
       setClientFields(fieldsRes.data ?? []);
     } catch (err) {
       setError(err.message);
@@ -422,9 +440,7 @@ export function useAdminDashboard(
     });
 
     if (rpcErr) {
-      const msg = String(rpcErr.message || "");
-      const key = Object.keys(MANUAL_ERRORS).find((k) => msg.includes(k));
-      throw new Error(key ? MANUAL_ERRORS[key] : "No se pudo agendar el turno manual.");
+      throw mapRpcError(rpcErr, "No se pudo agendar el turno manual.");
     }
 
     const service = services.find((s) => s.id === payload.service_id);
@@ -454,6 +470,81 @@ export function useAdminDashboard(
     return row;
   }
 
+  async function rescheduleAppointment({
+    appointmentId,
+    station_id,
+    date,
+    start_time,
+  }) {
+    if (!tenant?.id) throw new Error("No se encontró el comercio activo.");
+    if (!appointmentId) throw new Error("Falta el turno a reprogramar.");
+
+    const { data, error: rpcErr } = await supabase.rpc("reschedule_appointment", {
+      p_appointment_id: appointmentId,
+      p_station_id: station_id,
+      p_date: date,
+      p_start_time: start_time,
+    });
+
+    if (rpcErr) {
+      throw mapRpcError(rpcErr, "No se pudo reprogramar el turno.");
+    }
+
+    setAppointments((prev) => {
+      const existing = prev.find((a) => a.id === appointmentId);
+      if (!existing) return prev;
+
+      const normalizeTime = (value, fallback) => {
+        if (typeof value !== "string" || !value) return fallback;
+        return value.length === 5 ? `${value}:00` : value;
+      };
+
+      const nextRow = {
+        ...existing,
+        station_id: data.station_id,
+        date: data.date,
+        start_time: normalizeTime(data.start_time, existing.start_time),
+        end_time: normalizeTime(data.end_time, existing.end_time),
+        reminder_sent: false,
+        email_reminder_sent_at: null,
+      };
+
+      // Mantener el turno en memoria para que la UI no lo pierda al cambiar de día;
+      // el fetch del nuevo rango lo acomoda después.
+      return [...prev.filter((a) => a.id !== appointmentId), nextRow].sort((a, b) =>
+        a.date === b.date
+          ? a.start_time.localeCompare(b.start_time)
+          : a.date.localeCompare(b.date)
+      );
+    });
+
+    setPendingTransferConfirmations((prev) =>
+      prev.map((a) =>
+        a.id === appointmentId
+          ? {
+              ...a,
+              station_id: data.station_id,
+              date: data.date,
+              start_time:
+                typeof data.start_time === "string"
+                  ? data.start_time.length === 5
+                    ? `${data.start_time}:00`
+                    : data.start_time
+                  : a.start_time,
+              end_time:
+                typeof data.end_time === "string"
+                  ? data.end_time.length === 5
+                    ? `${data.end_time}:00`
+                    : data.end_time
+                  : a.end_time,
+            }
+          : a
+      )
+    );
+
+    return data;
+  }
+
   return {
     loading,
     loadingAppointments,
@@ -463,6 +554,7 @@ export function useAdminDashboard(
     services,
     schedules,
     schedulesCount,
+    scheduleBlocks,
     appointments,
     pendingTransferConfirmations,
     clientFields,
@@ -474,6 +566,7 @@ export function useAdminDashboard(
     markDepositPaid,
     markRefundDone,
     createManualAppointment,
+    rescheduleAppointment,
     refreshPendingTransfers,
     reload: reloadAppointments,
     retry: loadBaseData,

@@ -282,9 +282,17 @@ export function LandingPage() {
           <p className="land-font-display text-sm font-extrabold tracking-tight">
             Turnero<span className="text-accent-text">.</span>
           </p>
-          <p className="text-xs font-medium text-muted">
-            Agenda online · Señas · Mercado Pago o alias · Panel en vivo
-          </p>
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <Link
+              to="/gestionar"
+              className="text-xs font-bold text-accent-text underline-offset-2 hover:underline"
+            >
+              ¿Ya reservaste? Gestionar mi reserva
+            </Link>
+            <p className="text-xs font-medium text-muted">
+              Agenda online · Señas · Mercado Pago o alias · Panel en vivo
+            </p>
+          </div>
         </div>
       </footer>
     </div>

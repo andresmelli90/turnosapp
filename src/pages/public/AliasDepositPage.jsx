@@ -453,9 +453,11 @@ export function AliasDepositPage() {
 function ConfirmedSummary({ info, bookAgainHref }) {
   const start = String(info.start_time || "").slice(0, 5);
   const end = String(info.end_time || "").slice(0, 5);
-  const cancelUrl = info.cancel_token
-    ? `${window.location.origin}/cancel/${info.cancel_token}`
-    : null;
+  const manageUrl = info.booking_code
+    ? `${window.location.origin}/gestionar/${String(info.booking_code).toUpperCase()}`
+    : info.cancel_token
+      ? `${window.location.origin}/cancel/${info.cancel_token}`
+      : null;
   const icsUrl = buildIcsDataUrl({
     title: `${info.service_name} · ${info.business_name}`,
     date: info.date,
@@ -484,14 +486,17 @@ function ConfirmedSummary({ info, bookAgainHref }) {
         <Row label="Día" value={formatDay(info.date)} />
         <Row label="Horario" value={start && end ? `${start} – ${end} hs` : null} />
         <Row label="Atiende" value={info.station_name} />
+        {info.booking_code ? (
+          <Row label="Código" value={String(info.booking_code).toUpperCase()} />
+        ) : null}
       </div>
       <div style={{ marginTop: 20 }}>
         <a href={icsUrl} download="turno.ics" style={btnPrimary}>
           Agregar a mi calendario
         </a>
-        {cancelUrl && (
-          <a href={cancelUrl} style={btnSecondary}>
-            Guardar enlace para cancelar
+        {manageUrl && (
+          <a href={manageUrl} style={btnSecondary}>
+            Gestionar / cancelar mi turno
           </a>
         )}
         <a href={slugHref} style={btnSecondary}>

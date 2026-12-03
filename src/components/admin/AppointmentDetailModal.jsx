@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  CalendarClock,
   Check,
+  ClipboardCopy,
   Clock3,
   Mail,
   MessageCircle,
@@ -15,6 +17,7 @@ import {
 } from "lucide-react";
 import { formatLongDate } from "../../lib/dates";
 import { whatsappUrl } from "../../lib/format";
+import { formatBookingCode, manageBookingUrl } from "../../lib/bookingCode";
 import { formatCustomFieldValue } from "../booking/CustomFieldsInputs";
 import { getAppointmentStatusIcon, getDepositBadge } from "./depositBadge";
 
@@ -34,11 +37,13 @@ export function AppointmentDetailModal({
   onEmailRemind,
   onMarkPaid,
   onMarkRefund,
+  onReschedule,
   onCancel,
 }) {
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const [copiedCode, setCopiedCode] = useState(false);
 
   // Solo enfocar al abrir; no en cada re-render (p.ej. al tipear Motivo en ConfirmDialog encima).
   useEffect(() => {
@@ -52,6 +57,26 @@ export function AppointmentDetailModal({
   if (!open || !app) return null;
 
   const badge = getDepositBadge(app);
+  const bookingCode = app.booking_code ? formatBookingCode(app.booking_code) : null;
+  const manageUrl = app.booking_code
+    ? manageBookingUrl(app.booking_code)
+    : app.cancel_token
+      ? `${window.location.origin}/cancel/${app.cancel_token}`
+      : null;
+
+  async function copyManageInfo() {
+    const text = bookingCode
+      ? `Código ${bookingCode}${manageUrl ? `\n${manageUrl}` : ""}`
+      : manageUrl;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      /* ignore */
+    }
+  }
   const statusIcon = getAppointmentStatusIcon(app);
   const StatusIcon = statusIcon.Icon;
   const hasPhone =
@@ -132,6 +157,27 @@ export function AppointmentDetailModal({
               </p>
             </div>
           </div>
+
+          {(bookingCode || manageUrl) && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-bg/60 px-3 py-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                  Código de reserva
+                </p>
+                <p className="mt-0.5 font-mono text-sm font-extrabold tracking-wider text-fg">
+                  {bookingCode || "—"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={copyManageInfo}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line px-2.5 py-2 text-[11px] font-bold text-fg hover:bg-surface"
+              >
+                <ClipboardCopy className="h-3.5 w-3.5" aria-hidden />
+                {copiedCode ? "Copiado" : "Copiar"}
+              </button>
+            </div>
+          )}
 
           {app.services?.name && (
             <p className="flex items-center gap-2 text-sm text-fg">
@@ -284,6 +330,17 @@ export function AppointmentDetailModal({
               </button>
             )}
           </div>
+
+          {onReschedule && (
+            <button
+              type="button"
+              onClick={() => onReschedule(app)}
+              className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-bg px-3 py-2 text-xs font-bold text-fg transition hover:border-accent/40 hover:bg-accent-soft hover:text-accent-text"
+            >
+              <CalendarClock className="h-4 w-4" aria-hidden />
+              Reprogramar
+            </button>
+          )}
 
           <button
             type="button"

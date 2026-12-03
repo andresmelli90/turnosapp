@@ -14,11 +14,16 @@ import {
   overlapStyle,
 } from "../../utils/calendarLayout";
 import {
+  blockIntervalsForDate,
   getClosedRangesWithin,
-  getStationOpenIntervals,
+  getEffectiveOpenIntervals,
   isMinuteWithinOpenIntervals,
 } from "../../utils/availability";
-import { getAppointmentStatusIcon } from "./depositBadge";
+import { calendarThemeStyle } from "../../lib/calendarPrefs";
+import {
+  appointmentEventTitle,
+  CalendarEventContent,
+} from "./CalendarEventContent";
 
 const ROW_H = 40;
 const SLOT_MIN = 30;
@@ -122,7 +127,8 @@ function StationHeaderCell({ station, onRename }) {
   if (!onRename) {
     return (
       <div
-        className="truncate border-r border-line px-2 py-2.5 text-center text-xs font-bold text-fg last:border-r-0"
+        className="truncate border-r px-2 py-2.5 text-center text-xs font-bold last:border-r-0"
+        style={{ borderColor: "var(--cal-line)", color: "var(--cal-header-text)" }}
         title={station.name}
       >
         {station.name}
@@ -133,7 +139,10 @@ function StationHeaderCell({ station, onRename }) {
   return (
     <>
       {editing ? (
-        <div className="flex items-center gap-1 border-r border-line px-1.5 py-1.5 last:border-r-0">
+        <div
+          className="flex items-center gap-1 border-r px-1.5 py-1.5 last:border-r-0"
+          style={{ borderColor: "var(--cal-line)", color: "var(--cal-header-text)" }}
+        >
           <input
             autoFocus
             value={name}
@@ -178,8 +187,15 @@ function StationHeaderCell({ station, onRename }) {
           </button>
         </div>
       ) : (
-        <div className="group flex items-center justify-center gap-1 border-r border-line px-1.5 py-2 last:border-r-0">
-          <p className="min-w-0 truncate text-center text-xs font-bold text-fg" title={station.name}>
+        <div
+          className="group flex items-center justify-center gap-1 border-r px-1.5 py-2 last:border-r-0"
+          style={{ borderColor: "var(--cal-line)", color: "var(--cal-header-text)" }}
+        >
+          <p
+            className="min-w-0 truncate text-center text-xs font-bold"
+            style={{ color: "var(--cal-header-text)" }}
+            title={station.name}
+          >
             {station.name}
           </p>
           <button
@@ -286,13 +302,21 @@ export function DayCalendarView({
   appointments,
   stations,
   schedules,
+  scheduleBlocks = [],
   loading,
+  nowMinutes = null,
+  calendarPrefs = null,
   onShiftDay,
   onSlotClick,
   onAppointmentClick,
   onGoToday,
   onRename,
 }) {
+  const showNowLine = calendarPrefs?.showNowLine !== false;
+  const nowLineColor = calendarPrefs?.nowLineColor || "#ef4444";
+  const showClosedRanges = calendarPrefs?.showClosedRanges !== false;
+  const useStationColors = calendarPrefs?.useStationColors !== false;
+  const themeStyle = calendarThemeStyle(calendarPrefs);
   const { startMin, endMin } = useMemo(() => scheduleBounds(schedules), [schedules]);
   const slots = useMemo(() => {
     const list = [];
@@ -325,10 +349,19 @@ export function DayCalendarView({
     const map = new Map();
     if (dayOfWeek == null) return map;
     for (const s of stations) {
-      map.set(s.id, getStationOpenIntervals(schedules, s.id, dayOfWeek));
+      map.set(
+        s.id,
+        getEffectiveOpenIntervals(
+          schedules,
+          scheduleBlocks,
+          s.id,
+          dayOfWeek,
+          selectedDate
+        )
+      );
     }
     return map;
-  }, [stations, schedules, dayOfWeek]);
+  }, [stations, schedules, scheduleBlocks, dayOfWeek, selectedDate]);
 
   const closedByStation = useMemo(() => {
     const map = new Map();
@@ -341,9 +374,28 @@ export function DayCalendarView({
     return map;
   }, [stations, openByStation, startMin, endMin]);
 
+  const blocksByStation = useMemo(() => {
+    const map = new Map();
+    for (const s of stations) {
+      map.set(
+        s.id,
+        blockIntervalsForDate(scheduleBlocks, selectedDate, s.id, startMin, endMin)
+      );
+    }
+    return map;
+  }, [stations, scheduleBlocks, selectedDate, startMin, endMin]);
+
   const scrollRef = useRef(null);
   const totalH = slots.length * ROW_H;
   const isToday = selectedDate === todayIso;
+  const nowTop =
+    showNowLine &&
+    isToday &&
+    nowMinutes != null &&
+    nowMinutes >= startMin &&
+    nowMinutes <= endMin
+      ? ((nowMinutes - startMin) / SLOT_MIN) * ROW_H
+      : null;
   const cols = Math.max(stations.length, 1);
   const gridCols = `${TIME_W}px repeat(${cols}, minmax(${STATION_MIN_W}px, 1fr))`;
   const minGridW = TIME_W + cols * STATION_MIN_W;
@@ -399,16 +451,33 @@ export function DayCalendarView({
           No hay puestos activos para mostrar la agenda del día.
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+        <div
+          className="overflow-hidden rounded-2xl border"
+          style={{
+            ...themeStyle,
+            background: "var(--cal-bg)",
+            borderColor: "var(--cal-line)",
+            color: "var(--cal-text)",
+          }}
+        >
           <div ref={scrollRef} className="max-h-[min(68vh,680px)] overflow-auto overscroll-contain">
             <div style={{ minWidth: minGridW }}>
               <div
-                className="sticky top-0 z-20 grid border-b border-line bg-bg/95 backdrop-blur-sm"
-                style={{ gridTemplateColumns: gridCols }}
+                className="sticky top-0 z-20 grid border-b backdrop-blur-sm"
+                style={{
+                  gridTemplateColumns: gridCols,
+                  background: "color-mix(in srgb, var(--cal-header-bg) 95%, transparent)",
+                  borderColor: "var(--cal-line)",
+                  color: "var(--cal-header-text)",
+                }}
               >
                 <div
-                  className="sticky left-0 z-30 border-r border-line bg-bg/95"
-                  style={{ width: TIME_W }}
+                  className="sticky left-0 z-30 border-r"
+                  style={{
+                    width: TIME_W,
+                    background: "color-mix(in srgb, var(--cal-header-bg) 95%, transparent)",
+                    borderColor: "var(--cal-line)",
+                  }}
                 />
                 {stations.map((s) => (
                   <StationHeaderCell key={s.id} station={s} onRename={onRename} />
@@ -417,8 +486,13 @@ export function DayCalendarView({
 
               <div className="grid" style={{ gridTemplateColumns: gridCols }}>
                 <div
-                  className="sticky left-0 z-20 border-r border-line bg-surface"
-                  style={{ height: totalH, width: TIME_W }}
+                  className="sticky left-0 z-20 border-r"
+                  style={{
+                    height: totalH,
+                    width: TIME_W,
+                    background: "var(--cal-bg)",
+                    borderColor: "var(--cal-line)",
+                  }}
                 >
                   {slots.map((m) => {
                     const label = hourLabel(m);
@@ -428,13 +502,25 @@ export function DayCalendarView({
                     return (
                       <div
                         key={m}
-                        className="absolute left-0 right-0 px-1 text-center text-[10px] font-semibold tabular-nums leading-none text-muted"
-                        style={{ top: safeTop }}
+                        className="absolute left-0 right-0 px-1 text-center text-[10px] font-semibold tabular-nums leading-none"
+                        style={{ top: safeTop, color: "var(--cal-muted)" }}
                       >
                         {label}
                       </div>
                     );
                   })}
+                  {nowTop != null && (
+                    <div
+                      className="pointer-events-none absolute right-0 z-[3] h-0 w-full"
+                      style={{ top: nowTop }}
+                      aria-hidden
+                    >
+                      <span
+                        className="absolute -right-1.5 -top-1.5 h-3 w-3 rounded-full"
+                        style={{ background: nowLineColor }}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {stations.map((station) => {
@@ -442,12 +528,17 @@ export function DayCalendarView({
                   const layout = layoutTimedEvents(dayApps);
                   const openIntervals = openByStation.get(station.id) ?? [];
                   const closedRanges = closedByStation.get(station.id) ?? [];
+                  const stationBlocks = blocksByStation.get(station.id) ?? [];
                   return (
                     <div
                       key={station.id}
                       role="presentation"
-                      className="relative cursor-pointer border-r border-line last:border-r-0 hover:bg-accent-soft/10"
-                      style={{ height: totalH }}
+                      className="relative cursor-pointer border-r last:border-r-0"
+                      style={{
+                        height: totalH,
+                        background: "var(--cal-grid-bg)",
+                        borderColor: "var(--cal-line)",
+                      }}
                       onClick={(e) => {
                         if (e.target.closest("[data-appt]")) return;
                         if (e.target.closest("[data-closed]")) return;
@@ -472,48 +563,76 @@ export function DayCalendarView({
                       {slots.map((m) => (
                         <div
                           key={m}
-                          className={`absolute inset-x-0 border-t ${
-                            m % 60 === 0 ? "border-line" : "border-line/35"
-                          }`}
-                          style={{ top: ((m - startMin) / SLOT_MIN) * ROW_H }}
+                          className="absolute inset-x-0 border-t"
+                          style={{
+                            top: ((m - startMin) / SLOT_MIN) * ROW_H,
+                            borderColor:
+                              m % 60 === 0
+                                ? "var(--cal-line)"
+                                : "color-mix(in srgb, var(--cal-line) 45%, transparent)",
+                          }}
                         />
                       ))}
 
-                      {closedRanges.map((range) => {
-                        const top = ((range.start - startMin) / SLOT_MIN) * ROW_H;
-                        const height = ((range.end - range.start) / SLOT_MIN) * ROW_H;
-                        return (
-                          <div
-                            key={`${range.start}-${range.end}`}
-                            data-closed
-                            title="Puesto cerrado en este horario"
-                            className="pointer-events-none absolute inset-x-0 z-[1] flex justify-center overflow-hidden bg-surface-2/75"
-                            style={{
-                              top,
-                              height,
-                              backgroundImage:
-                                "repeating-linear-gradient(-45deg, transparent, transparent 5px, rgba(0,0,0,0.045) 5px, rgba(0,0,0,0.045) 10px)",
-                            }}
-                          >
-                            {height >= 24 && (
-                              <span className="sticky top-2 mx-1 mt-2 max-w-full truncate rounded-md bg-surface/80 px-1.5 py-0.5 text-center text-[10px] font-bold uppercase tracking-wide text-muted shadow-sm">
-                                Puesto cerrado
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
+                      {showClosedRanges &&
+                        closedRanges.map((range) => {
+                          const top = ((range.start - startMin) / SLOT_MIN) * ROW_H;
+                          const height = ((range.end - range.start) / SLOT_MIN) * ROW_H;
+                          const blockHit = stationBlocks.find(
+                            (b) => range.start < b.end && range.end > b.start
+                          );
+                          const label = blockHit?.title || "Puesto cerrado";
+                          return (
+                            <div
+                              key={`${range.start}-${range.end}`}
+                              data-closed
+                              title={label}
+                              className="pointer-events-none absolute inset-x-0 z-[1] flex justify-center overflow-hidden"
+                              style={{
+                                top,
+                                height,
+                                background:
+                                  "color-mix(in srgb, var(--cal-muted) 12%, var(--cal-grid-bg))",
+                                backgroundImage:
+                                  "repeating-linear-gradient(-45deg, transparent, transparent 5px, color-mix(in srgb, var(--cal-text) 6%, transparent) 5px, color-mix(in srgb, var(--cal-text) 6%, transparent) 10px)",
+                              }}
+                            >
+                              {height >= 24 && (
+                                <span
+                                  className="sticky top-2 mx-1 mt-2 max-w-full truncate rounded-md px-1.5 py-0.5 text-center text-[10px] font-bold uppercase tracking-wide shadow-sm"
+                                  style={{
+                                    background:
+                                      "color-mix(in srgb, var(--cal-bg) 85%, transparent)",
+                                    color: "var(--cal-muted)",
+                                  }}
+                                >
+                                  {label}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+
+                      {nowTop != null && (
+                        <div
+                          className="pointer-events-none absolute inset-x-0 z-[3]"
+                          style={{
+                            top: nowTop,
+                            borderTop: `2px solid ${nowLineColor}`,
+                          }}
+                          aria-hidden
+                        />
+                      )}
 
                       {dayApps.map((app) => {
                         const pack = layout.get(app.id);
                         const top =
                           ((timeToMinutes(app.start_time) - startMin) / SLOT_MIN) * ROW_H;
                         const height = eventBlockHeight(app, startMin, ROW_H, SLOT_MIN);
-                        const color =
+                        const blockH = Math.min(height, totalH - top - 4);
+                        const stationCls =
                           stationColor.get(app.station_id) || STATION_COLORS[0];
                         const side = overlapStyle(pack, 2);
-                        const status = getAppointmentStatusIcon(app);
-                        const StatusIcon = status.Icon;
                         return (
                           <button
                             key={app.id}
@@ -523,24 +642,29 @@ export function DayCalendarView({
                               e.stopPropagation();
                               onAppointmentClick?.(app);
                             }}
-                            className={`absolute z-[1] overflow-hidden rounded-lg border px-1.5 py-1 text-left shadow-sm transition hover:brightness-95 ${color}`}
+                            className={`absolute z-[1] overflow-hidden rounded-lg border px-1.5 py-1 text-left shadow-sm transition hover:brightness-95 ${
+                              useStationColors ? stationCls : ""
+                            }`}
                             style={{
                               top: Math.max(0, top + 2),
-                              height: Math.min(height, totalH - top - 4),
+                              height: blockH,
                               ...side,
+                              ...(useStationColors
+                                ? {}
+                                : {
+                                    background: "var(--cal-event-bg)",
+                                    color: "var(--cal-event-text)",
+                                    borderColor: "var(--cal-event-border)",
+                                  }),
                             }}
-                            title={`${app.client_name} · ${String(app.start_time).slice(0, 5)}–${String(app.end_time).slice(0, 5)} · ${status.label}`}
+                            title={appointmentEventTitle(app, calendarPrefs)}
                           >
-                            <p className="flex items-start gap-1 truncate text-[11px] font-bold leading-tight">
-                              <StatusIcon
-                                className={`mt-px h-3 w-3 shrink-0 ${status.cls}`}
-                                aria-label={status.label}
-                              />
-                              <span className="min-w-0 truncate">
-                                {String(app.start_time).slice(0, 5)} {app.client_name}
-                                {app.services?.name ? ` - ${app.services.name}` : ""}
-                              </span>
-                            </p>
+                            <CalendarEventContent
+                              appointment={app}
+                              prefs={calendarPrefs}
+                              height={blockH}
+                              mutedSecondary={useStationColors}
+                            />
                           </button>
                         );
                       })}
@@ -551,7 +675,10 @@ export function DayCalendarView({
             </div>
           </div>
 
-          <p className="flex items-start gap-1.5 border-t border-line px-3 py-2 text-[11px] leading-snug text-muted">
+          <p
+            className="flex items-start gap-1.5 border-t px-3 py-2 text-[11px] leading-snug"
+            style={{ borderColor: "var(--cal-line)", color: "var(--cal-muted)" }}
+          >
             <Plus className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
             <span>
               Las franjas grisadas son horario cerrado. En el celular deslizá de costado entre

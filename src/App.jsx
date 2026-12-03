@@ -12,8 +12,8 @@ const LandingPage = lazy(() =>
 const PublicBookingPage = lazy(() =>
   import("./pages/public/PublicBookingPage").then((m) => ({ default: m.PublicBookingPage }))
 );
-const CancelBookingPage = lazy(() =>
-  import("./pages/public/CancelBookingPage").then((m) => ({ default: m.CancelBookingPage }))
+const ManageBookingPage = lazy(() =>
+  import("./pages/public/ManageBookingPage").then((m) => ({ default: m.ManageBookingPage }))
 );
 const PaymentResultPage = lazy(() =>
   import("./pages/public/PaymentResultPage").then((m) => ({ default: m.PaymentResultPage }))
@@ -63,7 +63,13 @@ function RouteFallback() {
       </div>
     );
   }
-  if (pathname === "/" || pathname === "/login") {
+  if (
+    pathname === "/" ||
+    pathname === "/login" ||
+    pathname === "/gestionar" ||
+    pathname.startsWith("/gestionar/") ||
+    pathname.startsWith("/cancel/")
+  ) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg text-muted">
         Cargando…
@@ -86,7 +92,9 @@ export default function App() {
             <Routes>
               <Route path="/" element={<LandingPage />} />
               <Route path="/login" element={<LoginPage />} />
-              <Route path="/cancel/:token" element={<CancelBookingPage />} />
+              <Route path="/gestionar" element={<ManageBookingPage />} />
+              <Route path="/gestionar/:code" element={<ManageBookingPage />} />
+              <Route path="/cancel/:token" element={<ManageBookingPage />} />
               <Route path="/pago" element={<PaymentResultPage />} />
               <Route path="/confirmacion" element={<AliasDepositPage />} />
               <Route element={<ProtectedRoute />}>

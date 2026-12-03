@@ -8,6 +8,7 @@ const REFRESH_MS = 60_000;
 const BOOKING_ERRORS = {
   slot_taken: "Ese horario acaba de ser reservado por otra persona. Elegí otro.",
   outside_schedule: "Ese horario ya no está disponible. Elegí otro.",
+  schedule_blocked: "Ese día o franja está cerrado (feriado o bloqueo).",
   slot_in_past: "Ese horario ya pasó. Elegí uno más tarde.",
   date_out_of_range: "La fecha elegida no está disponible para reservar.",
   invalid_name: "Revisá tu nombre (entre 2 y 80 caracteres).",
@@ -40,6 +41,7 @@ export function useTenantBooking(slug) {
   const [stations, setStations] = useState([]);
   const [services, setServices] = useState([]);
   const [schedules, setSchedules] = useState([]);
+  const [scheduleBlocks, setScheduleBlocks] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [clientFields, setClientFields] = useState([]);
   const tenantRef = useRef(null);
@@ -85,7 +87,14 @@ export function useTenantBooking(slug) {
         throw new Error("No encontramos este comercio. Verificá que el enlace sea correcto.");
       }
 
-      const [stRes, srvRes, schRes, busy, fieldsRes] = await Promise.all([
+      const today = nowInTimezone(tenantData.timezone || DEFAULT_TIMEZONE).dateStr;
+      const days = Math.min(
+        60,
+        Math.max(7, Number(tenantData.booking_window_days) || BOOKING_WINDOW_DAYS)
+      );
+      const windowEnd = shiftISODate(today, days);
+
+      const [stRes, srvRes, schRes, busy, fieldsRes, blocksRes] = await Promise.all([
         supabase
           .from("stations")
           .select("id, name, is_active")
@@ -109,6 +118,12 @@ export function useTenantBooking(slug) {
           .eq("tenant_id", tenantData.id)
           .eq("is_active", true)
           .order("sort_order"),
+        supabase
+          .from("schedule_blocks")
+          .select("id, station_id, start_date, end_date, start_time, end_time, title")
+          .eq("tenant_id", tenantData.id)
+          .lte("start_date", windowEnd)
+          .gte("end_date", today),
       ]);
 
       if (stRes.error || srvRes.error || schRes.error) {
@@ -120,6 +135,7 @@ export function useTenantBooking(slug) {
       setStations(stRes.data ?? []);
       setServices(srvRes.data ?? []);
       setSchedules(schRes.data ?? []);
+      setScheduleBlocks(blocksRes.error ? [] : blocksRes.data ?? []);
       setAppointments(busy);
       setClientFields(fieldsRes.data ?? []);
     } catch (err) {
@@ -212,6 +228,16 @@ export function useTenantBooking(slug) {
     }
 
     await refreshBusy();
+
+    // Enriquecer con booking_code (lo asigna el trigger al insertar).
+    if (data?.cancel_token && !data.booking_code) {
+      const { data: detail } = await supabase.rpc("get_booking_by_token", {
+        p_token: data.cancel_token,
+      });
+      if (detail?.booking_code) {
+        return { ...data, booking_code: detail.booking_code };
+      }
+    }
     return data;
   }
 
@@ -222,6 +248,7 @@ export function useTenantBooking(slug) {
     stations,
     services,
     schedules,
+    scheduleBlocks,
     appointments,
     clientFields,
     windowDays,
