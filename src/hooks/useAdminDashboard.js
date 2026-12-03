@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 const SELECT =
-  "id, tenant_id, station_id, service_id, client_name, client_phone, client_email, date, start_time, end_time, status, payment_status, deposit_amount, expires_at, reminder_sent, email_reminder_sent_at, cancel_token, services(name, duration_minutes, price)";
+  "id, tenant_id, station_id, service_id, client_name, client_phone, client_email, custom_fields, date, start_time, end_time, status, payment_status, deposit_amount, expires_at, reminder_sent, email_reminder_sent_at, cancel_token, services(name, duration_minutes, price)";
 
 const TENANT_SELECT =
-  "id, business_name, slug, phone, timezone, allow_station_choice, require_deposit, default_deposit_amount, booking_window_days, subscription_plan, subscription_status, logo_url, address, notify_email, ask_client_email";
+  "id, business_name, slug, phone, timezone, allow_station_choice, require_deposit, default_deposit_amount, booking_window_days, subscription_plan, subscription_status, logo_url, address, notify_email, ask_client_email, require_client_email, ask_client_phone, require_client_phone";
 
 const STATION_SELECT = "id, name, is_active, created_at";
 const SERVICE_SELECT =
@@ -33,6 +33,7 @@ const MANUAL_ERRORS = {
   invalid_name: "Revisá el nombre del cliente (2 a 80 caracteres).",
   invalid_phone: "Revisá el número de WhatsApp.",
   invalid_email: "Revisá el email del cliente.",
+  invalid_custom_field: "Completá los campos adicionales del cliente.",
   station_not_found: "El puesto elegido no está disponible.",
   service_not_found: "El servicio elegido no está disponible.",
   forbidden: "No tenés permiso para agendar en este comercio.",
@@ -56,6 +57,7 @@ export function useAdminDashboard(
   const [schedules, setSchedules] = useState([]);
   const [schedulesCount, setSchedulesCount] = useState(0);
   const [appointments, setAppointments] = useState([]);
+  const [clientFields, setClientFields] = useState([]);
 
   const rangeFrom = dateFrom || selectedDate;
   const rangeTo = dateTo || selectedDate;
@@ -109,7 +111,7 @@ export function useAdminDashboard(
 
       if (!tenantData) throw new Error("No se encontró un comercio asociado a esta cuenta.");
 
-      const [stRes, srvRes, schRes] = await Promise.all([
+      const [stRes, srvRes, schRes, fieldsRes] = await Promise.all([
         supabase
           .from("stations")
           .select(STATION_SELECT)
@@ -126,6 +128,11 @@ export function useAdminDashboard(
           .from("schedules")
           .select(SCHEDULE_SELECT)
           .eq("tenant_id", tenantData.id),
+        supabase
+          .from("client_form_fields")
+          .select("id, field_key, label, field_type, required, options, sort_order, is_active")
+          .eq("tenant_id", tenantData.id)
+          .order("sort_order"),
       ]);
       if (stRes.error) throw new Error("No se pudieron cargar los puestos.");
       if (srvRes.error) throw new Error("No se pudieron cargar los servicios.");
@@ -136,6 +143,7 @@ export function useAdminDashboard(
       setServices(srvRes.data ?? []);
       setSchedules(schRes.data ?? []);
       setSchedulesCount((schRes.data ?? []).length);
+      setClientFields(fieldsRes.data ?? []);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -328,6 +336,7 @@ export function useAdminDashboard(
       p_client_name: payload.client_name,
       p_client_phone: payload.client_phone || "",
       p_client_email: payload.client_email || null,
+      p_custom_fields: payload.custom_fields || {},
     });
 
     if (rpcErr) {
@@ -373,6 +382,7 @@ export function useAdminDashboard(
     schedules,
     schedulesCount,
     appointments,
+    clientFields,
     setStations,
     cancelAppointment,
     cancelDayAppointments,

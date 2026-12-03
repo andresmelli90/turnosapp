@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { formatLongDate } from "../../lib/dates";
 import { whatsappUrl } from "../../lib/format";
+import { formatCustomFieldValue } from "../booking/CustomFieldsInputs";
 import { getDepositBadge } from "./depositBadge";
 
 /**
@@ -25,6 +26,7 @@ export function AppointmentDetailModal({
   open,
   app,
   stationName,
+  clientFields = [],
   markingPaid,
   emailSending,
   onClose,
@@ -143,6 +145,26 @@ export function AppointmentDetailModal({
               <span className="truncate font-medium text-fg">{app.client_email}</span>
             </p>
           )}
+
+          {clientFields.length > 0 &&
+            clientFields
+              .filter((f) => app.custom_fields && f.field_key in (app.custom_fields || {}))
+              .map((f) => (
+                <p key={f.field_key} className="text-sm text-muted">
+                  <span className="font-semibold text-fg">{f.label}: </span>
+                  {formatCustomFieldValue(f, app.custom_fields?.[f.field_key])}
+                </p>
+              ))}
+
+          {clientFields.length === 0 &&
+            app.custom_fields &&
+            Object.keys(app.custom_fields).length > 0 &&
+            Object.entries(app.custom_fields).map(([key, value]) => (
+              <p key={key} className="text-sm text-muted">
+                <span className="font-semibold text-fg">{key}: </span>
+                {String(value)}
+              </p>
+            ))}
 
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-line px-3 py-3">
             <span className="text-xs font-bold uppercase tracking-wider text-muted">

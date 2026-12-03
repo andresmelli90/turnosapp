@@ -235,6 +235,7 @@ export function DashboardPage() {
     schedules,
     schedulesCount,
     appointments,
+    clientFields,
     setStations,
     cancelAppointment,
     cancelDayAppointments,
@@ -1287,6 +1288,7 @@ export function DashboardPage() {
         date={modal.date || selectedDate}
         stations={stations}
         services={services}
+        clientFields={clientFields}
         defaultStationId={modal.stationId}
         defaultTime={modal.time || "10:00"}
         onClose={handleCloseBookingModal}
@@ -1299,6 +1301,7 @@ export function DashboardPage() {
         stationName={
           stations.find((s) => s.id === detailApp?.station_id)?.name ?? ""
         }
+        clientFields={clientFields}
         markingPaid={markingPaidId === detailApp?.id}
         emailSending={emailSendingId === detailApp?.id}
         onClose={handleCloseDetail}
