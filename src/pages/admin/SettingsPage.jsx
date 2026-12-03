@@ -16,6 +16,7 @@ import {
   X,
   Clock,
   Contact,
+  ExternalLink,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { ScheduleEditor } from "./ScheduleEditor";
@@ -1115,6 +1116,20 @@ export function SettingsPage() {
                     <p className="text-xs text-muted">
                       Conectá tu cuenta para que las señas se acrediten directamente ahí.
                     </p>
+                    <p className="mt-1.5 text-[11px] leading-snug text-muted">
+                      Mercado Pago cobra una comisión por cada cobro. El porcentaje depende de tu
+                      provincia, el medio que elija el cliente y el plazo de acreditación; por eso
+                      no lo fijamos acá.
+                    </p>
+                    <a
+                      href="https://www.mercadopago.com.ar/costs-section"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-accent-text hover:underline"
+                    >
+                      Ver comisiones en Mercado Pago
+                      <ExternalLink className="h-3 w-3" aria-hidden />
+                    </a>
                   </div>
                   <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-accent-text" aria-hidden />
                 </div>
