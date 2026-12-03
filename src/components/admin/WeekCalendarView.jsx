@@ -13,6 +13,7 @@ import {
   layoutTimedEvents,
   overlapStyle,
 } from "../../utils/calendarLayout";
+import { getAppointmentStatusIcon } from "./depositBadge";
 
 const ROW_H = 36;
 const SLOT_MIN = 30;
@@ -235,6 +236,8 @@ export function WeekCalendarView({
                         const stationName =
                           stations.find((s) => s.id === app.station_id)?.name ?? "";
                         const side = overlapStyle(pack, 1);
+                        const status = getAppointmentStatusIcon(app);
+                        const StatusIcon = status.Icon;
                         return (
                           <button
                             key={app.id}
@@ -250,11 +253,17 @@ export function WeekCalendarView({
                               height: Math.min(height, totalH - top - 2),
                               ...side,
                             }}
-                            title={`${app.client_name} · ${String(app.start_time).slice(0, 5)}–${String(app.end_time).slice(0, 5)} · ${stationName}`}
+                            title={`${app.client_name} · ${String(app.start_time).slice(0, 5)}–${String(app.end_time).slice(0, 5)} · ${stationName} · ${status.label}`}
                           >
-                            <p className="truncate text-[10px] font-bold leading-tight">
-                              {String(app.start_time).slice(0, 5)} {app.client_name}
-                              {app.services?.name ? ` - ${app.services.name}` : ""}
+                            <p className="flex items-start gap-0.5 truncate text-[10px] font-bold leading-tight">
+                              <StatusIcon
+                                className={`mt-px h-2.5 w-2.5 shrink-0 ${status.cls}`}
+                                aria-label={status.label}
+                              />
+                              <span className="min-w-0 truncate">
+                                {String(app.start_time).slice(0, 5)} {app.client_name}
+                                {app.services?.name ? ` - ${app.services.name}` : ""}
+                              </span>
                             </p>
                           </button>
                         );

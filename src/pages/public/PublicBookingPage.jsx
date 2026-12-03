@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AlertTriangle } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useTenantBooking } from "../../hooks/useTenantBooking";
 import { getAvailableSlots, indexAppointments } from "../../utils/availability";
-import { resolveServiceDeposit } from "../../utils/deposit";
+import { resolveDepositMethods, resolveServiceDeposit } from "../../utils/deposit";
 import { DEFAULT_TIMEZONE, getNextDays, formatLongDate } from "../../lib/dates";
 import { isValidEmail, isValidPhone } from "../../lib/format";
 import {
@@ -18,6 +18,7 @@ import { StationSelector } from "../../components/booking/StationSelector";
 import { DateStripPicker } from "../../components/booking/DateStripPicker";
 import { TimeSlotGrid } from "../../components/booking/TimeSlotGrid";
 import { ClientForm } from "../../components/booking/ClientForm";
+import { DepositMethodPicker } from "../../components/booking/DepositMethodPicker";
 import { BookingSummaryBar } from "../../components/booking/BookingSummaryBar";
 import { BookingSuccess } from "../../components/booking/BookingSuccess";
 import { BookingSkeleton } from "../../components/ui/Skeleton";
@@ -39,6 +40,7 @@ function forgetClient() {
 export function PublicBookingPage() {
   usePublicLightTheme();
   const { slug } = useParams();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   // Retornos viejos de MP (?payment=) → página dedicada /pago
@@ -77,6 +79,7 @@ export function PublicBookingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const [pendingPaymentId, setPendingPaymentId] = useState(null);
+  const [depositMethod, setDepositMethod] = useState(null);
   const [confirmed, setConfirmed] = useState(null);
 
   useEffect(() => {
@@ -113,7 +116,17 @@ export function PublicBookingPage() {
   const effectiveServiceId = selectedServiceId ?? (services.length === 1 ? services[0].id : null);
   const selectedService = useMemo(() => services.find((s) => s.id === effectiveServiceId) ?? null, [services, effectiveServiceId]);
   const deposit = useMemo(() => resolveServiceDeposit(tenant, selectedService), [tenant, selectedService]);
+  const depositMethods = useMemo(() => resolveDepositMethods(tenant), [tenant]);
+  const effectiveDepositMethod = depositMethods.only || depositMethod;
   const showStationPicker = Boolean(tenant?.allow_station_choice) && stations.length > 1;
+
+  useEffect(() => {
+    if (!deposit.required) {
+      setDepositMethod(null);
+      return;
+    }
+    if (depositMethods.only) setDepositMethod(depositMethods.only);
+  }, [deposit.required, depositMethods.only]);
 
   // Disponibilidad por día (se indexa una sola vez y se reutiliza para los 14 días).
   const appointmentIndex = useMemo(() => indexAppointments(appointments), [appointments]);
@@ -154,6 +167,9 @@ export function PublicBookingPage() {
   const customOk =
     Object.keys(validateCustomValues(clientFields, customValues, { showErrors: true })).length ===
     0;
+  const needsDepositMethod =
+    deposit.required && depositMethods.both && !effectiveDepositMethod;
+  const depositConfigured = !deposit.required || depositMethods.any;
   const canConfirm = Boolean(
     tenant &&
       selectedService &&
@@ -162,7 +178,9 @@ export function PublicBookingPage() {
       nameOk &&
       phoneOk &&
       emailOk &&
-      customOk
+      customOk &&
+      depositConfigured &&
+      !needsDepositMethod
   );
 
   // Pasos con numeración dinámica
@@ -170,6 +188,7 @@ export function PublicBookingPage() {
   steps.date = showStationPicker ? 3 : 2;
   steps.time = steps.date + 1;
   steps.client = steps.time + 1;
+  steps.pay = deposit.required && depositMethods.both ? steps.client + 1 : null;
 
   const scrollTo = useCallback((id) => {
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
@@ -181,6 +200,10 @@ export function PublicBookingPage() {
     ? { id: "step-time", label: "Elegí un horario" }
     : !nameOk || !phoneOk || !emailOk || !customOk
     ? { id: "step-client", label: "Completá tus datos" }
+    : deposit.required && !depositMethods.any
+    ? { id: "step-pay", label: "Medio de pago no disponible" }
+    : needsDepositMethod
+    ? { id: "step-pay", label: "Elegí cómo pagar la seña" }
     : null;
 
   function resetFeedback() { setSubmitError(null); setPendingPaymentId(null); }
@@ -208,6 +231,10 @@ export function PublicBookingPage() {
     setSubmitting(true);
     setSubmitError(null);
     try {
+      const methodForBooking = deposit.required
+        ? effectiveDepositMethod || depositMethods.only
+        : null;
+
       const booking = await createBooking({
         serviceId: selectedService.id,
         stationId: selectedStationId,
@@ -217,6 +244,7 @@ export function PublicBookingPage() {
         clientPhone: askPhone ? clientPhone.trim() : "",
         clientEmail: askEmail ? clientEmail.trim() : "",
         customFields: serializeCustomValues(clientFields, customValues),
+        depositMethod: methodForBooking,
       });
 
       if (remember) {
@@ -230,6 +258,10 @@ export function PublicBookingPage() {
       }
 
       if (booking.status === "pending_payment") {
+        if (booking.deposit_method === "alias" || methodForBooking === "alias") {
+          navigate(`/confirmacion?appointmentId=${booking.id}`, { replace: true });
+          return;
+        }
         await startPayment(booking.id);
         return;
       }
@@ -257,7 +289,12 @@ export function PublicBookingPage() {
   }
 
   function startOver() {
-    setConfirmed(null); setShowReturn(false); setSelectedSlot(null); setPickedDate(null); resetFeedback(); setShowErrors(false);
+    setConfirmed(null);
+    setSelectedSlot(null);
+    setPickedDate(null);
+    setDepositMethod(depositMethods.only);
+    resetFeedback();
+    setShowErrors(false);
     refresh();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -394,6 +431,47 @@ export function PublicBookingPage() {
               onRememberChange={setRemember}
             />
           </StepSection>
+
+          {deposit.required && depositMethods.both && (
+            <StepSection
+              id="step-pay"
+              number={steps.pay}
+              title="Pago de la seña"
+              done={Boolean(effectiveDepositMethod)}
+            >
+              <DepositMethodPicker
+                methods={depositMethods}
+                value={depositMethod}
+                onChange={(m) => {
+                  setDepositMethod(m);
+                  resetFeedback();
+                }}
+                amount={deposit.amount}
+                showErrors={showErrors}
+              />
+            </StepSection>
+          )}
+
+          {deposit.required && !depositMethods.any && (
+            <div
+              id="step-pay"
+              role="alert"
+              className="rounded-2xl border border-warn/40 bg-warn-soft p-3.5 text-sm text-fg"
+            >
+              Este servicio pide seña, pero el local todavía no configuró Mercado Pago ni
+              transferencia por alias.
+              {waBusiness && (
+                <a
+                  href={waBusiness}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex w-full items-center justify-center rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-fg"
+                >
+                  Escribir por WhatsApp
+                </a>
+              )}
+            </div>
+          )}
         </form>
 
         {submitError && (
@@ -407,9 +485,21 @@ export function PublicBookingPage() {
         )}
       </div>
 
-      <BookingSummaryBar service={selectedService} date={selectedDate} slot={activeSlot} deposit={deposit}
-        canConfirm={canConfirm} submitting={submitting} missingLabel={missing?.label}
-        onMissingClick={() => { setShowErrors(true); if (missing) scrollTo(missing.id); }} />
+      <BookingSummaryBar
+        service={selectedService}
+        date={selectedDate}
+        slot={activeSlot}
+        deposit={deposit}
+        depositMethod={effectiveDepositMethod}
+        depositMethods={depositMethods}
+        canConfirm={canConfirm}
+        submitting={submitting}
+        missingLabel={missing?.label}
+        onMissingClick={() => {
+          setShowErrors(true);
+          if (missing) scrollTo(missing.id);
+        }}
+      />
     </main>
   );
 }

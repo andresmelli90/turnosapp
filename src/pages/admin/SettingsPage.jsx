@@ -136,6 +136,11 @@ export function SettingsPage() {
   const [allowStationChoice, setAllowStationChoice] = useState(true);
   const [requireDeposit, setRequireDeposit] = useState(false);
   const [defaultDepositAmount, setDefaultDepositAmount] = useState("");
+  const [aliasTransferEnabled, setAliasTransferEnabled] = useState(false);
+  const [transferAlias, setTransferAlias] = useState("");
+  const [transferHolderName, setTransferHolderName] = useState("");
+  const [transferCuit, setTransferCuit] = useState("");
+  const [transferNotes, setTransferNotes] = useState("");
   const [savingTenant, setSavingTenant] = useState(false);
   const [tenantSavedMsg, setTenantSavedMsg] = useState(false);
   const [mpConnecting, setMpConnecting] = useState(false);
@@ -265,6 +270,11 @@ export function SettingsPage() {
         setDefaultDepositAmount(
           tenantData.default_deposit_amount ? String(tenantData.default_deposit_amount) : ""
         );
+        setAliasTransferEnabled(Boolean(tenantData.alias_transfer_enabled));
+        setTransferAlias(tenantData.transfer_alias ?? "");
+        setTransferHolderName(tenantData.transfer_holder_name ?? "");
+        setTransferCuit(tenantData.transfer_cuit ?? "");
+        setTransferNotes(tenantData.transfer_notes ?? "");
 
         setStations(stRes.data ?? []);
         setServices(srvRes.data ?? []);
@@ -383,6 +393,14 @@ export function SettingsPage() {
       : 0;
 
     const parsedBookingWindow = Math.min(60, Math.max(7, Number(bookingWindowDays) || 14));
+    const cleanAlias = transferAlias.trim();
+    const aliasEnabled = Boolean(aliasTransferEnabled && cleanAlias);
+
+    if (aliasTransferEnabled && !cleanAlias) {
+      setSavingTenant(false);
+      setErrorMsg("Para habilitar transferencia por alias, cargá el alias o CBU/CVU.");
+      return;
+    }
 
     const { data, error } = await supabase
       .from("tenants")
@@ -398,6 +416,11 @@ export function SettingsPage() {
         allow_station_choice: allowStationChoice,
         require_deposit: requireDeposit,
         default_deposit_amount: parsedDefaultDeposit,
+        alias_transfer_enabled: aliasEnabled,
+        transfer_alias: cleanAlias || null,
+        transfer_holder_name: transferHolderName.trim() || null,
+        transfer_cuit: transferCuit.trim() || null,
+        transfer_notes: transferNotes.trim() || null,
       })
       .eq("id", tenant.id)
       .select()
@@ -424,6 +447,11 @@ export function SettingsPage() {
     setDefaultDepositAmount(
       data.default_deposit_amount ? String(data.default_deposit_amount) : ""
     );
+    setAliasTransferEnabled(Boolean(data.alias_transfer_enabled));
+    setTransferAlias(data.transfer_alias ?? "");
+    setTransferHolderName(data.transfer_holder_name ?? "");
+    setTransferCuit(data.transfer_cuit ?? "");
+    setTransferNotes(data.transfer_notes ?? "");
     setTenantSavedMsg(true);
     setTimeout(() => setTenantSavedMsg(false), 2500);
   }
@@ -1067,12 +1095,97 @@ export function SettingsPage() {
                       <CreditCard className="h-4 w-4" aria-hidden />
                       {mpConnecting ? "Redirigiendo…" : "Conectar Mercado Pago"}
                     </button>
-                    {requireDeposit && (
+                    {requireDeposit && !aliasTransferEnabled && (
                       <p className="text-xs text-bad">
-                        Tenés la seña activada pero aún no conectaste Mercado Pago. Los clientes no
-                        van a poder pagar hasta que lo hagas.
+                        Tenés la seña activada pero aún no conectaste Mercado Pago ni habilitaste
+                        transferencia por alias. Los clientes no van a poder pagar hasta que
+                        configures al menos un medio.
                       </p>
                     )}
+                    {requireDeposit && aliasTransferEnabled && (
+                      <p className="text-xs text-muted">
+                        Sin Mercado Pago, los clientes solo podrán señar por transferencia al
+                        alias.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-bg p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-fg">Transferencia por alias</p>
+                    <p className="text-xs text-muted">
+                      El cliente ve el alias, transfiere y avisa. Vos confirmás la seña a mano.
+                    </p>
+                  </div>
+                  <Switch
+                    id="switch-alias-transfer"
+                    checked={aliasTransferEnabled}
+                    onChange={setAliasTransferEnabled}
+                  />
+                </div>
+
+                {aliasTransferEnabled && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1 sm:col-span-2">
+                      <label htmlFor="settings-transfer-alias" className="block text-xs text-muted">
+                        Alias / CBU / CVU
+                      </label>
+                      <input
+                        id="settings-transfer-alias"
+                        type="text"
+                        maxLength={60}
+                        placeholder="Ej. mi.negocio.mp"
+                        value={transferAlias}
+                        onChange={(e) => setTransferAlias(e.target.value)}
+                        className={INPUT_CLASS}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="settings-transfer-holder" className="block text-xs text-muted">
+                        Titular de la cuenta
+                      </label>
+                      <input
+                        id="settings-transfer-holder"
+                        type="text"
+                        maxLength={120}
+                        placeholder="Nombre y apellido"
+                        value={transferHolderName}
+                        onChange={(e) => setTransferHolderName(e.target.value)}
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="settings-transfer-cuit" className="block text-xs text-muted">
+                        CUIT / CUIL (opcional)
+                      </label>
+                      <input
+                        id="settings-transfer-cuit"
+                        type="text"
+                        maxLength={20}
+                        placeholder="20-12345678-9"
+                        value={transferCuit}
+                        onChange={(e) => setTransferCuit(e.target.value)}
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <label htmlFor="settings-transfer-notes" className="block text-xs text-muted">
+                        Indicaciones para el cliente (opcional)
+                      </label>
+                      <textarea
+                        id="settings-transfer-notes"
+                        rows={2}
+                        maxLength={300}
+                        placeholder="Ej. En el concepto poné tu nombre y el día del turno"
+                        value={transferNotes}
+                        onChange={(e) => setTransferNotes(e.target.value)}
+                        className={`${INPUT_CLASS} resize-none`}
+                      />
+                    </div>
                   </div>
                 )}
               </div>
@@ -1083,7 +1196,8 @@ export function SettingsPage() {
                     <p className="text-sm font-medium text-fg">Pedir seña para confirmar turnos</p>
                     <p className="text-xs text-muted">
                       Define la regla general del local. Cada servicio puede heredarla, cambiar el
-                      monto o quedar sin seña.
+                      monto o quedar sin seña. El cliente puede pagar con Mercado Pago y/o
+                      transferencia al alias, según lo que habilites arriba.
                     </p>
                   </div>
                   <Switch
@@ -1109,6 +1223,13 @@ export function SettingsPage() {
                       className={INPUT_CLASS}
                     />
                   </div>
+                )}
+
+                {requireDeposit && !mpConnected && !aliasTransferEnabled && (
+                  <p className="text-xs text-bad">
+                    Activá Mercado Pago y/o transferencia por alias para que los clientes puedan
+                    señar.
+                  </p>
                 )}
               </div>
 

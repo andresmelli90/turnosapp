@@ -16,7 +16,7 @@ import {
 import { formatLongDate } from "../../lib/dates";
 import { whatsappUrl } from "../../lib/format";
 import { formatCustomFieldValue } from "../booking/CustomFieldsInputs";
-import { getDepositBadge } from "./depositBadge";
+import { getAppointmentStatusIcon, getDepositBadge } from "./depositBadge";
 
 /**
  * Modal para gestionar un turno desde vistas calendario (día / semana).
@@ -52,6 +52,8 @@ export function AppointmentDetailModal({
   if (!open || !app) return null;
 
   const badge = getDepositBadge(app);
+  const statusIcon = getAppointmentStatusIcon(app);
+  const StatusIcon = statusIcon.Icon;
   const hasPhone =
     Boolean(app.client_phone) && app.client_phone !== "Sin teléfono";
   const canRemind = hasPhone && Boolean(whatsappUrl(app.client_phone, "x"));
@@ -60,6 +62,10 @@ export function AppointmentDetailModal({
   const needsRefund = badge.key === "refund";
   const isPaid = badge.key === "paid";
   const hasDeposit = badge.key !== "none";
+  const markPaidLabel =
+    badge.key === "transfer_reported" || app.deposit_method === "alias"
+      ? "Confirmar transferencia"
+      : "Marcar paga";
   const start = String(app.start_time).slice(0, 5);
   const end = String(app.end_time).slice(0, 5);
 
@@ -81,11 +87,18 @@ export function AppointmentDetailModal({
             </p>
             <h2
               id="appt-detail-title"
-              className="mt-0.5 truncate text-base font-extrabold text-fg"
+              className="mt-0.5 flex items-center gap-2 truncate text-base font-extrabold text-fg"
             >
-              {app.client_name}
+              <StatusIcon
+                className={`h-5 w-5 shrink-0 ${statusIcon.cls}`}
+                aria-label={statusIcon.label}
+              />
+              <span className="min-w-0 truncate">{app.client_name}</span>
             </h2>
             <p className="mt-1 text-xs text-muted">{formatLongDate(app.date)}</p>
+            <p className={`mt-1 text-xs font-semibold ${statusIcon.cls}`}>
+              {statusIcon.label}
+            </p>
           </div>
           <button
             ref={closeRef}
@@ -145,6 +158,21 @@ export function AppointmentDetailModal({
               <span className="truncate font-medium text-fg">{app.client_email}</span>
             </p>
           )}
+
+          {(badge.key === "transfer_reported" ||
+            badge.key === "pending" ||
+            badge.key === "paid") &&
+            app.deposit_method === "alias" &&
+            app.transfer_reference && (
+              <div className="rounded-2xl border border-accent/30 bg-accent-soft/60 px-3.5 py-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-accent-text">
+                  Referencia de transferencia
+                </p>
+                <p className="mt-1 break-all text-sm font-extrabold text-fg">
+                  {app.transfer_reference}
+                </p>
+              </div>
+            )}
 
           {clientFields.length > 0 &&
             clientFields
@@ -252,7 +280,7 @@ export function AppointmentDetailModal({
                 className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-ok/25 bg-ok-soft px-3 py-2 text-xs font-bold text-ok disabled:opacity-50"
               >
                 <Check className="h-4 w-4" aria-hidden />
-                {markingPaid ? "Guardando…" : "Marcar paga"}
+                {markingPaid ? "Guardando…" : markPaidLabel}
               </button>
             )}
           </div>
