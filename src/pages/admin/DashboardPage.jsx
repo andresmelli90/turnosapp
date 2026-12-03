@@ -40,6 +40,12 @@ import {
 } from "../../lib/dates";
 import { whatsappUrl } from "../../lib/format";
 import { loadNotifyPrefs, saveNotifyPrefs } from "../../lib/notifyPrefs";
+import {
+  getDefaultCalendarPrefs,
+  loadCalendarPrefs,
+  resetCalendarPrefs,
+  saveCalendarPrefs,
+} from "../../lib/calendarPrefs";
 import { playNotifyChime } from "../../lib/notifySound";
 import { useToast } from "../../components/ui/Toast";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
@@ -55,6 +61,8 @@ import { WeekCalendarView, shiftWeekFromDate } from "../../components/admin/Week
 import { MonthCalendarView } from "../../components/admin/MonthCalendarView";
 import { DayCalendarView } from "../../components/admin/DayCalendarView";
 import { AppointmentDetailModal } from "../../components/admin/AppointmentDetailModal";
+import { CalendarSettingsModal } from "../../components/admin/CalendarSettingsModal";
+import { RescheduleModal } from "../../components/admin/RescheduleModal";
 
 const headerBtn =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line/80 bg-surface/80 px-3 py-2 text-xs font-semibold text-fg shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/50 hover:bg-surface hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
@@ -90,6 +98,8 @@ export function DashboardPage() {
   const [viewMode, setViewMode] = useState(loadViewMode);
   const [filter, setFilter] = useState("all");
   const [pendingTransfersOpen, setPendingTransfersOpen] = useState(false);
+  const [calendarPrefs, setCalendarPrefs] = useState(() => loadCalendarPrefs());
+  const [calendarSettingsOpen, setCalendarSettingsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [modal, setModal] = useState({
     open: false,
@@ -98,6 +108,7 @@ export function DashboardPage() {
     time: "10:00",
   });
   const [detailApp, setDetailApp] = useState(null);
+  const [rescheduleApp, setRescheduleApp] = useState(null);
   const [markingPaidId, setMarkingPaidId] = useState(null);
   const [emailSendingId, setEmailSendingId] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -248,6 +259,7 @@ export function DashboardPage() {
     services,
     schedules,
     schedulesCount,
+    scheduleBlocks,
     appointments,
     pendingTransferConfirmations,
     clientFields,
@@ -259,6 +271,7 @@ export function DashboardPage() {
     markDepositPaid,
     markRefundDone,
     createManualAppointment,
+    rescheduleAppointment,
     retry,
   } = useAdminDashboard(selectedDate, {
     onRealtimeAppointment: handleRealtimeAppointment,
@@ -401,15 +414,11 @@ export function DashboardPage() {
   // Por puesto: ordenados y con estado temporal (solo hoy): pasado / en curso / próximo.
   const columns = useMemo(
     () =>
-      stations.map((station) => {
-        const list = visible.filter((a) => a.station_id === station.id);
-        const nextId = isToday
-          ? list.find((a) => timeToMinutes(a.start_time) > clock.minutes)?.id
-          : null;
-
-        return { station, list, nextId };
-      }),
-    [stations, visible, isToday, clock.minutes]
+      stations.map((station) => ({
+        station,
+        list: visible.filter((a) => a.station_id === station.id),
+      })),
+    [stations, visible]
   );
 
   const publicUrl = tenant ? `${window.location.origin}/${tenant.slug}` : "";
@@ -548,6 +557,12 @@ export function DashboardPage() {
 
   async function runConfirm() {
     if (!confirm) return;
+
+    if (confirm.kind === "reschedule-wa") {
+      if (confirm.url) window.open(confirm.url, "_blank", "noopener,noreferrer");
+      setConfirm(null);
+      return;
+    }
 
     setConfirming(true);
 
@@ -725,6 +740,81 @@ export function DashboardPage() {
     setConfirm({ kind: "cancel-day", date: selectedDate, count: dayAppointments.length });
   }, [selectedDate, dayAppointments.length]);
   const handleCloseDetail = useCallback(() => setDetailApp(null), []);
+  const handleOpenReschedule = useCallback((app) => {
+    setRescheduleApp(app);
+  }, []);
+  const handleCloseReschedule = useCallback(() => setRescheduleApp(null), []);
+  const handleSaveReschedule = useCallback(
+    async ({ appointmentId, station_id, date, start_time }) => {
+      const previous = rescheduleApp;
+      const data = await rescheduleAppointment({
+        appointmentId,
+        station_id,
+        date,
+        start_time,
+      });
+      setRescheduleApp(null);
+      if (data?.date) setSelectedDate(data.date);
+
+      const start = String(data?.start_time || start_time).slice(0, 5);
+      const stationName =
+        stations.find((s) => s.id === (data?.station_id || station_id))?.name ??
+        "puesto";
+
+      let emailOk = false;
+      if (previous?.client_email) {
+        try {
+          const { data: mailData, error: mailErr } = await supabase.functions.invoke(
+            "send-appointment-email",
+            { body: { appointmentId, type: "reschedule" } }
+          );
+          emailOk = !mailErr && !mailData?.error && mailData?.skipped !== "no_email";
+        } catch {
+          emailOk = false;
+        }
+      }
+
+      toast.success(
+        emailOk
+          ? `Turno reprogramado a ${formatDisplayDate(data.date)} · ${start} hs. Se avisó por email.`
+          : `Turno reprogramado a ${formatDisplayDate(data.date)} · ${start} hs.`
+      );
+      if (previous?.client_email && !emailOk) {
+        toast.error("No se pudo enviar el email del cambio de horario.");
+      }
+
+      const phone = previous?.client_phone;
+      const canWa =
+        phone && phone !== "Sin teléfono" && Boolean(whatsappUrl(phone, "x"));
+      if (canWa && tenant?.business_name) {
+        const day =
+          data.date === tomorrowIso
+            ? "mañana"
+            : data.date === todayIso
+              ? "hoy"
+              : `el ${formatDisplayDate(data.date)}`;
+        const text = `Hola ${previous.client_name}! Reprogramamos tu turno en *${tenant.business_name}* para ${day} a las *${start} hs* (${previous.services?.name ?? "tu servicio"} - ${stationName}). ¡Te esperamos!`;
+        const url = whatsappUrl(phone, text);
+        if (url) {
+          setConfirm({
+            kind: "reschedule-wa",
+            app: previous,
+            url,
+            summary: `${formatDisplayDate(data.date)} · ${start} hs`,
+          });
+        }
+      }
+    },
+    [
+      rescheduleApp,
+      rescheduleAppointment,
+      stations,
+      tenant,
+      toast,
+      tomorrowIso,
+      todayIso,
+    ]
+  );
   const handleCloseBookingModal = useCallback(() => {
     setModal({ open: false, stationId: "", date: null, time: "10:00" });
   }, []);
@@ -741,18 +831,13 @@ export function DashboardPage() {
     });
   }, []);
   const handleAddStation = useCallback(
-    (id) => openBookingModal({ stationId: id, date: selectedDate }),
+    (id, time) =>
+      openBookingModal({
+        stationId: id,
+        date: selectedDate,
+        ...(time ? { time } : {}),
+      }),
     [openBookingModal, selectedDate]
-  );
-
-  const stateOf = useCallback(
-    (nextId) => (app) => {
-      if (!isToday) return "later";
-      if (timeToMinutes(app.end_time) <= clock.minutes) return "past";
-      if (timeToMinutes(app.start_time) <= clock.minutes) return "now";
-      return app.id === nextId ? "next" : "later";
-    },
-    [isToday, clock.minutes]
   );
 
   if (loading) {
@@ -1215,6 +1300,7 @@ export function DashboardPage() {
               onFilter={setFilter}
               dayCount={dayAppointments.length}
               onCancelDay={handleCancelDay}
+              onOpenSettings={() => setCalendarSettingsOpen(true)}
             />
           </section>
         )}
@@ -1226,7 +1312,10 @@ export function DashboardPage() {
             appointments={appointments}
             stations={stations}
             schedules={schedules}
+            scheduleBlocks={scheduleBlocks}
             loading={loadingAppointments}
+            nowMinutes={isToday ? clock.minutes : null}
+            calendarPrefs={calendarPrefs}
             onShiftDay={(delta) =>
               setSelectedDate((cur) => shiftISODate(cur, delta))
             }
@@ -1247,6 +1336,7 @@ export function DashboardPage() {
             stations={stations}
             schedules={schedules}
             loading={loadingAppointments}
+            calendarPrefs={calendarPrefs}
             onSelectDate={setSelectedDate}
             onShiftWeek={(delta) =>
               setSelectedDate((cur) => shiftWeekFromDate(cur, delta))
@@ -1279,10 +1369,11 @@ export function DashboardPage() {
             <div className="flex flex-wrap items-end justify-between gap-3 px-1">
               <div>
                 <h3 className="text-base font-extrabold tracking-tight sm:text-lg">
-                  Agenda por puesto
+                  Calendario por puesto
                 </h3>
                 <p className="mt-1 text-xs text-muted sm:text-sm">
-                  Organizá y gestioná los turnos de cada puesto de atención
+                  Cada puesto muestra la agenda del día. Tocá un hueco para agendar o un
+                  turno para ver el detalle.
                 </p>
               </div>
               {stations.length > 0 && (
@@ -1312,27 +1403,26 @@ export function DashboardPage() {
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {columns.map(({ station, list, nextId }) => (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+                {columns.map(({ station, list }) => (
                   <StationColumn
                     key={station.id}
                     station={station}
                     appointments={list}
+                    selectedDate={selectedDate}
+                    schedules={schedules}
+                    scheduleBlocks={scheduleBlocks}
+                    isToday={isToday}
+                    nowMinutes={isToday ? clock.minutes : null}
+                    calendarPrefs={calendarPrefs}
                     emptyLabel={
                       filter === "all"
                         ? "Sin turnos para este día"
                         : "Sin turnos con este filtro"
                     }
-                    appointmentState={stateOf(nextId)}
-                    markingPaidId={markingPaidId}
-                    emailSendingId={emailSendingId}
                     onAdd={handleAddStation}
                     onRename={handleRename}
-                    onRemind={handleRemind}
-                    onEmailRemind={handleEmailRemind}
-                    onMarkPaid={handleMarkPaid}
-                    onMarkRefund={handleMarkRefund}
-                    onCancel={handleCancelApp}
+                    onAppointmentClick={(app) => setDetailApp(app)}
                   />
                 ))}
               </div>
@@ -1432,7 +1522,41 @@ export function DashboardPage() {
         onEmailRemind={handleEmailRemind}
         onMarkPaid={handleMarkPaid}
         onMarkRefund={handleMarkRefund}
+        onReschedule={handleOpenReschedule}
         onCancel={handleCancelApp}
+      />
+
+      <RescheduleModal
+        open={Boolean(rescheduleApp)}
+        appointment={rescheduleApp}
+        stations={stations}
+        schedules={schedules}
+        scheduleBlocks={scheduleBlocks}
+        appointments={appointments}
+        timeZone={tenant?.timezone || DEFAULT_TIMEZONE}
+        onClose={handleCloseReschedule}
+        onSave={handleSaveReschedule}
+      />
+
+      <CalendarSettingsModal
+        open={calendarSettingsOpen}
+        prefs={calendarPrefs}
+        onClose={() => setCalendarSettingsOpen(false)}
+        onSave={(next) => {
+          const defaults = getDefaultCalendarPrefs();
+          const isDefault = Object.keys(defaults).every(
+            (key) => next?.[key] === defaults[key]
+          );
+          setCalendarPrefs(
+            isDefault ? resetCalendarPrefs() : saveCalendarPrefs(next)
+          );
+          setCalendarSettingsOpen(false);
+          toast.success(
+            isDefault
+              ? "Calendario restablecido a los valores predeterminados."
+              : "Preferencias del calendario guardadas."
+          );
+        }}
       />
 
       <ConfirmDialog
@@ -1452,10 +1576,12 @@ export function DashboardPage() {
                 ? "¿Cancelar este turno?"
                 : confirm?.kind === "refund"
                   ? "¿Marcar la seña como devuelta?"
-                  : confirm?.app?.transfer_reported_at ||
-                      confirm?.app?.deposit_method === "alias"
-                    ? "¿Confirmar transferencia de seña?"
-                    : "¿Marcar la seña como paga?"
+                  : confirm?.kind === "reschedule-wa"
+                    ? "¿Avisar el cambio por WhatsApp?"
+                    : confirm?.app?.transfer_reported_at ||
+                        confirm?.app?.deposit_method === "alias"
+                      ? "¿Confirmar transferencia de seña?"
+                      : "¿Marcar la seña como paga?"
         }
         description={
           confirm?.kind === "emails"
@@ -1470,19 +1596,21 @@ export function DashboardPage() {
                       ? " · Se enviará un email al cliente."
                       : " · Sin email: no se podrá avisar."
                   }`
-                : confirm?.kind === "paid"
-                  ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}${
-                      confirm.app.transfer_reference
-                        ? ` · Ref: ${confirm.app.transfer_reference}`
-                        : ""
-                    }${
-                      confirm.app.deposit_method === "alias"
-                        ? " · Se confirmará la transferencia y avisaremos al cliente por email/WhatsApp."
-                        : " · Se marcará la seña como paga."
-                    }`
-                  : confirm
-                    ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}`
-                    : ""
+                : confirm?.kind === "reschedule-wa"
+                  ? `${confirm.app.client_name} · nuevo horario ${confirm.summary}. Se abrirá WhatsApp con el mensaje listo.`
+                  : confirm?.kind === "paid"
+                    ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}${
+                        confirm.app.transfer_reference
+                          ? ` · Ref: ${confirm.app.transfer_reference}`
+                          : ""
+                      }${
+                        confirm.app.deposit_method === "alias"
+                          ? " · Se confirmará la transferencia y avisaremos al cliente por email/WhatsApp."
+                          : " · Se marcará la seña como paga."
+                      }`
+                    : confirm
+                      ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}`
+                      : ""
         }
         confirmLabel={
           confirm?.kind === "emails"
@@ -1493,11 +1621,13 @@ export function DashboardPage() {
                 ? "Sí, cancelar turno"
                 : confirm?.kind === "refund"
                   ? "Sí, ya la devolví"
-                  : confirm?.app?.deposit_method === "alias"
-                    ? "Sí, acredité la transferencia"
-                    : "Sí, marcar paga"
+                  : confirm?.kind === "reschedule-wa"
+                    ? "Abrir WhatsApp"
+                    : confirm?.app?.deposit_method === "alias"
+                      ? "Sí, acredité la transferencia"
+                      : "Sí, marcar paga"
         }
-        cancelLabel="Volver"
+        cancelLabel={confirm?.kind === "reschedule-wa" ? "Ahora no" : "Volver"}
         onConfirm={runConfirm}
         onCancel={handleCloseConfirm}
       >

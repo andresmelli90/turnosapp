@@ -13,7 +13,10 @@ import {
   layoutTimedEvents,
   overlapStyle,
 } from "../../utils/calendarLayout";
-import { getAppointmentStatusIcon } from "./depositBadge";
+import {
+  appointmentEventTitle,
+  CalendarEventContent,
+} from "./CalendarEventContent";
 
 const ROW_H = 36;
 const SLOT_MIN = 30;
@@ -59,11 +62,13 @@ export function WeekCalendarView({
   stations,
   schedules,
   loading,
+  calendarPrefs = null,
   onSelectDate,
   onShiftWeek,
   onSlotClick,
   onAppointmentClick,
 }) {
+  const useStationColors = calendarPrefs?.useStationColors !== false;
   const weekDays = useMemo(() => getWeekDays(selectedDate), [selectedDate]);
   const { startMin, endMin } = useMemo(() => scheduleBounds(schedules), [schedules]);
   const slots = useMemo(() => {
@@ -231,13 +236,12 @@ export function WeekCalendarView({
                         const top =
                           ((timeToMinutes(app.start_time) - startMin) / SLOT_MIN) * ROW_H;
                         const height = eventBlockHeight(app, startMin, ROW_H, SLOT_MIN);
+                        const blockH = Math.min(height, totalH - top - 2);
                         const color =
                           stationColor.get(app.station_id) || STATION_COLORS[0];
                         const stationName =
                           stations.find((s) => s.id === app.station_id)?.name ?? "";
                         const side = overlapStyle(pack, 1);
-                        const status = getAppointmentStatusIcon(app);
-                        const StatusIcon = status.Icon;
                         return (
                           <button
                             key={app.id}
@@ -247,24 +251,34 @@ export function WeekCalendarView({
                               e.stopPropagation();
                               onAppointmentClick?.(app);
                             }}
-                            className={`absolute z-[1] overflow-hidden rounded-md border px-1 py-0.5 text-left shadow-sm transition hover:brightness-95 ${color}`}
+                            className={`absolute z-[1] overflow-hidden rounded-md border px-1 py-0.5 text-left shadow-sm transition hover:brightness-95 ${
+                              useStationColors ? color : ""
+                            }`}
                             style={{
                               top: Math.max(0, top + 1),
-                              height: Math.min(height, totalH - top - 2),
+                              height: blockH,
                               ...side,
+                              ...(useStationColors
+                                ? {}
+                                : {
+                                    background:
+                                      calendarPrefs?.eventBgColor || "#fef3c7",
+                                    color:
+                                      calendarPrefs?.eventTextColor || "#18181b",
+                                    borderColor:
+                                      calendarPrefs?.eventBorderColor || "#fbbf24",
+                                  }),
                             }}
-                            title={`${app.client_name} · ${String(app.start_time).slice(0, 5)}–${String(app.end_time).slice(0, 5)} · ${stationName} · ${status.label}`}
+                            title={`${appointmentEventTitle(app, calendarPrefs)}${
+                              stationName ? ` · ${stationName}` : ""
+                            }`}
                           >
-                            <p className="flex items-start gap-0.5 truncate text-[10px] font-bold leading-tight">
-                              <StatusIcon
-                                className={`mt-px h-2.5 w-2.5 shrink-0 ${status.cls}`}
-                                aria-label={status.label}
-                              />
-                              <span className="min-w-0 truncate">
-                                {String(app.start_time).slice(0, 5)} {app.client_name}
-                                {app.services?.name ? ` - ${app.services.name}` : ""}
-                              </span>
-                            </p>
+                            <CalendarEventContent
+                              appointment={app}
+                              prefs={calendarPrefs}
+                              height={blockH}
+                              mutedSecondary={useStationColors}
+                            />
                           </button>
                         );
                       })}

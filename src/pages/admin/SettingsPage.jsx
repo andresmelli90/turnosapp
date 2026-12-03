@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { ScheduleEditor } from "./ScheduleEditor";
+import { ScheduleBlocksEditor } from "./ScheduleBlocksEditor";
 import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { updateStationName } from "../../lib/stations";
 import { Spinner } from "../../components/ui/Skeleton";
@@ -168,6 +169,8 @@ export function SettingsPage() {
 
   const [errorMsg, setErrorMsg] = useState(null);
   const [schedules, setSchedules] = useState([]);
+  const [scheduleBlocks, setScheduleBlocks] = useState([]);
+  const [savingBlocks, setSavingBlocks] = useState(false);
   const [savingSchedules, setSavingSchedules] = useState(false);
   const [clientFields, setClientFields] = useState([]);
   const [savingContactFlags, setSavingContactFlags] = useState(false);
@@ -229,7 +232,7 @@ export function SettingsPage() {
           throw new Error("No se encontró el comercio.");
         }
 
-        const [stRes, srvRes, schRes, fieldsRes] = await Promise.all([
+        const [stRes, srvRes, schRes, fieldsRes, blocksRes] = await Promise.all([
           supabase
             .from("stations")
             .select("*")
@@ -249,6 +252,13 @@ export function SettingsPage() {
             .select("*")
             .eq("tenant_id", tenantData.id)
             .order("sort_order", { ascending: true }),
+          supabase
+            .from("schedule_blocks")
+            .select(
+              "id, tenant_id, station_id, start_date, end_date, start_time, end_time, title, created_at"
+            )
+            .eq("tenant_id", tenantData.id)
+            .order("start_date", { ascending: true }),
         ]);
 
         setTenant(tenantData);
@@ -279,6 +289,7 @@ export function SettingsPage() {
         setStations(stRes.data ?? []);
         setServices(srvRes.data ?? []);
         setSchedules(schRes.data ?? []);
+        setScheduleBlocks(blocksRes.error ? [] : blocksRes.data ?? []);
       } catch (err) {
         setErrorMsg(err.message);
       } finally {
@@ -743,6 +754,52 @@ export function SettingsPage() {
     setServices((prev) =>
       prev.map((s) => (s.id === service.id ? { ...s, is_active: nextState } : s))
     );
+  }
+
+  async function handleCreateScheduleBlock(payload) {
+    if (!tenant) return;
+    setSavingBlocks(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase
+        .from("schedule_blocks")
+        .insert({
+          tenant_id: tenant.id,
+          title: payload.title,
+          start_date: payload.start_date,
+          end_date: payload.end_date,
+          start_time: payload.start_time,
+          end_time: payload.end_time,
+          station_id: payload.station_id,
+        })
+        .select(
+          "id, tenant_id, station_id, start_date, end_date, start_time, end_time, title, created_at"
+        )
+        .single();
+      if (error) {
+        throw new Error(
+          "No se pudo crear el bloqueo. ¿Aplicaste la migración de feriados?"
+        );
+      }
+      setScheduleBlocks((prev) =>
+        [...prev, data].sort((a, b) => a.start_date.localeCompare(b.start_date))
+      );
+      toast.success("Bloqueo agregado.");
+    } finally {
+      setSavingBlocks(false);
+    }
+  }
+
+  async function handleDeleteScheduleBlock(id) {
+    if (!tenant) return;
+    const { error } = await supabase
+      .from("schedule_blocks")
+      .delete()
+      .eq("id", id)
+      .eq("tenant_id", tenant.id);
+    if (error) throw new Error("No se pudo eliminar el bloqueo.");
+    setScheduleBlocks((prev) => prev.filter((b) => b.id !== id));
+    toast.success("Bloqueo eliminado.");
   }
 
   async function handleSaveSchedules(targetStationId, activeBlocks) {
@@ -1628,12 +1685,22 @@ export function SettingsPage() {
         )}
 
         {tab === "horarios" && (
-          <ScheduleEditor
-            stations={stations}
-            schedules={schedules}
-            onSaveSchedules={handleSaveSchedules}
-            saving={savingSchedules}
-          />
+          <>
+            <ScheduleEditor
+              stations={stations}
+              schedules={schedules}
+              onSaveSchedules={handleSaveSchedules}
+              saving={savingSchedules}
+            />
+            <ScheduleBlocksEditor
+              stations={stations.filter((s) => s.is_active !== false)}
+              blocks={scheduleBlocks}
+              timeZone={timezone}
+              saving={savingBlocks}
+              onCreate={handleCreateScheduleBlock}
+              onDelete={handleDeleteScheduleBlock}
+            />
+          </>
         )}
       </main>
 

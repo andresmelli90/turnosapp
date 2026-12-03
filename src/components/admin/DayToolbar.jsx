@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CalendarCheck2,
   Ban,
+  Settings2,
 } from "lucide-react";
 import { formatDisplayDate } from "../../lib/dates";
 
@@ -22,6 +23,7 @@ export function DayToolbar({
   onFilter,
   dayCount = 0,
   onCancelDay,
+  onOpenSettings,
 }) {
   const dateInputRef = useRef(null);
 
@@ -112,46 +114,60 @@ export function DayToolbar({
           )}
         </div>
 
-        {Array.isArray(filters) && filters.length > 0 && (
-          <div className="flex items-center gap-2 xl:justify-end">
-            <span className="hidden text-[11px] font-semibold uppercase tracking-wider text-muted sm:inline">
-              Filtrar:
-            </span>
-            <div
-              role="tablist"
-              aria-label="Filtrar por seña"
-              className="no-scrollbar flex w-full items-center gap-1.5 overflow-x-auto rounded-xl bg-bg/70 p-1 sm:w-auto"
-            >
-              {filters.map((tab) => {
-                const active = activeFilter === tab.id;
+        <div className="flex items-center gap-2 xl:justify-end">
+          {Array.isArray(filters) && filters.length > 0 && (
+            <>
+              <span className="hidden text-[11px] font-semibold uppercase tracking-wider text-muted sm:inline">
+                Filtrar:
+              </span>
+              <div
+                role="tablist"
+                aria-label="Filtrar por seña"
+                className="no-scrollbar flex max-w-full items-center gap-1.5 overflow-x-auto rounded-xl bg-bg/70 p-1 sm:w-auto"
+              >
+                {filters.map((tab) => {
+                  const active = activeFilter === tab.id;
 
-                return (
-                  <button
-                    key={tab.id}
-                    role="tab"
-                    aria-selected={active}
-                    type="button"
-                    onClick={() => onFilter(tab.id)}
-                    className={`inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
-                      active
-                        ? "bg-surface text-fg shadow-sm ring-1 ring-line/70"
-                        : "text-muted hover:bg-surface/70 hover:text-fg"
-                    }`}
-                  >
-                    {tab.label}
-                    <span
-                      className={`min-w-5 rounded-md px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums ${
-                        active ? "bg-accent/15 text-accent-text" : "bg-surface-2 text-muted"
+                  return (
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      aria-selected={active}
+                      type="button"
+                      onClick={() => onFilter(tab.id)}
+                      className={`inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
+                        active
+                          ? "bg-surface text-fg shadow-sm ring-1 ring-line/70"
+                          : "text-muted hover:bg-surface/70 hover:text-fg"
                       }`}
                     >
-                      {tab.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
+                      {tab.label}
+                      <span
+                        className={`min-w-5 rounded-md px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums ${
+                          active ? "bg-accent/15 text-accent-text" : "bg-surface-2 text-muted"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {typeof onOpenSettings === "function" && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Preferencias del calendario"
+              title="Preferencias del calendario"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line/80 bg-surface text-muted shadow-sm transition hover:border-accent/50 hover:bg-bg hover:text-accent-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            >
+              <Settings2 className="h-4 w-4" aria-hidden />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

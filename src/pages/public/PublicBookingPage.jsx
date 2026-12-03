@@ -55,6 +55,7 @@ export function PublicBookingPage() {
     stations,
     services,
     schedules,
+    scheduleBlocks,
     appointments,
     clientFields,
     windowDays,
@@ -136,11 +137,11 @@ export function PublicBookingPage() {
     for (const day of days) {
       map.set(day.iso, getAvailableSlots({
         dateStr: day.iso, durationMinutes: selectedService.duration_minutes, stations, schedules,
-        appointmentIndex, selectedStationId, timeZone,
+        blocks: scheduleBlocks, appointmentIndex, selectedStationId, timeZone,
       }));
     }
     return map;
-  }, [days, selectedService, stations, schedules, appointmentIndex, selectedStationId, timeZone]);
+  }, [days, selectedService, stations, schedules, scheduleBlocks, appointmentIndex, selectedStationId, timeZone]);
 
   const countsByDay = useMemo(() => {
     if (!selectedService) return null;
