@@ -13,6 +13,8 @@ function overlaps(startA, endA, startB, endB) {
 function isBlocking(appt, nowMs) {
   if (!appt || appt.status === "cancelled") return false;
   if (appt.status === "pending_payment" && appt.expires_at) {
+    // Cliente ya avisó transferencia: el local confirma; el slot sigue ocupado.
+    if (appt.transfer_reported_at) return true;
     const expiresMs = Date.parse(appt.expires_at);
     if (!Number.isNaN(expiresMs) && expiresMs <= nowMs) return false;
   }

@@ -1,6 +1,6 @@
 # Turnero SaaS
 
-Gestor de turnos online con reservas públicas por comercio (`/mi-local`), panel de administración, señas con Mercado Pago, cancelación por el cliente, analytics y equipo.
+Gestor de turnos online con reservas públicas por comercio (`/mi-local`), panel de administración, señas con Mercado Pago o transferencia por alias, cancelación por el cliente, analytics y equipo.
 Stack: React 19 · Vite · Tailwind 4 · Supabase (Postgres + Edge Functions).
 
 ## Puesta en marcha
@@ -26,6 +26,8 @@ En el SQL Editor de Supabase, en este orden:
 9. `supabase/migrations/20261203g_optional_phone.sql` (WhatsApp opcional en reserva pública)
 10. `supabase/migrations/20261203h_require_contact_fields.sql` (exigir email/WhatsApp por comercio)
 11. `supabase/migrations/20261203i_client_custom_fields.sql` (pestaña Cliente + campos personalizados)
+12. `supabase/migrations/20261203j_alias_deposit.sql` (seña por alias / transferencia + confirmación del local)
+13. `supabase/migrations/20261203k_transfer_reference.sql` (referencia opcional al informar transferencia)
 
 La migración `20261202` intenta programar `expire_pending_appointments()` cada 5 minutos con `pg_cron` (si el plan lo permite).
 

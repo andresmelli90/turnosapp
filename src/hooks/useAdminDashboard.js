@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 
 const SELECT =
-  "id, tenant_id, station_id, service_id, client_name, client_phone, client_email, custom_fields, date, start_time, end_time, status, payment_status, deposit_amount, expires_at, reminder_sent, email_reminder_sent_at, cancel_token, services(name, duration_minutes, price)";
+  "id, tenant_id, station_id, service_id, client_name, client_phone, client_email, custom_fields, date, start_time, end_time, status, payment_status, deposit_amount, deposit_method, transfer_reported_at, transfer_reference, expires_at, reminder_sent, email_reminder_sent_at, cancel_token, services(name, duration_minutes, price)";
 
 const TENANT_SELECT =
-  "id, business_name, slug, phone, timezone, allow_station_choice, require_deposit, default_deposit_amount, booking_window_days, subscription_plan, subscription_status, logo_url, address, notify_email, ask_client_email, require_client_email, ask_client_phone, require_client_phone";
+  "id, business_name, slug, phone, timezone, allow_station_choice, require_deposit, default_deposit_amount, booking_window_days, subscription_plan, subscription_status, logo_url, address, notify_email, ask_client_email, require_client_email, ask_client_phone, require_client_phone, alias_transfer_enabled, transfer_alias, mp_connected_at";
 
 const STATION_SELECT = "id, name, is_active, created_at";
 const SERVICE_SELECT =
@@ -15,6 +15,8 @@ const SCHEDULE_SELECT = "id, station_id, day_of_week, start_time, end_time";
 /** Una seña vencida ya liberó el horario: no debe mostrarse como turno activo. */
 function isLive(appt, nowMs = Date.now()) {
   if (appt.status === "pending_payment" && appt.expires_at) {
+    // Transferencia ya informada: el local debe confirmarla (no ocultar el turno).
+    if (appt.transfer_reported_at) return true;
     return Date.parse(appt.expires_at) > nowMs;
   }
   return true;
@@ -57,6 +59,7 @@ export function useAdminDashboard(
   const [schedules, setSchedules] = useState([]);
   const [schedulesCount, setSchedulesCount] = useState(0);
   const [appointments, setAppointments] = useState([]);
+  const [pendingTransferConfirmations, setPendingTransferConfirmations] = useState([]);
   const [clientFields, setClientFields] = useState([]);
 
   const rangeFrom = dateFrom || selectedDate;
@@ -169,14 +172,41 @@ export function useAdminDashboard(
     return (data ?? []).filter((a) => isLive(a));
   }, []);
 
+  const fetchPendingTransfers = useCallback(async (tenantId) => {
+    const { data, error: appErr } = await supabase
+      .from("appointments")
+      .select(SELECT)
+      .eq("tenant_id", tenantId)
+      .eq("status", "pending_payment")
+      .eq("payment_status", "pending")
+      .eq("deposit_method", "alias")
+      .not("transfer_reported_at", "is", null)
+      .order("transfer_reported_at", { ascending: false });
+    if (appErr) throw new Error("No se pudieron cargar las señas por confirmar.");
+    return data ?? [];
+  }, []);
+
+  const refreshPendingTransfers = useCallback(async () => {
+    if (!tenant?.id) return;
+    try {
+      setPendingTransferConfirmations(await fetchPendingTransfers(tenant.id));
+    } catch {
+      /* se reintenta en el próximo evento */
+    }
+  }, [tenant?.id, fetchPendingTransfers]);
+
   useEffect(() => {
     if (!tenant?.id || !rangeFrom || !rangeTo) return;
     let active = true;
     setLoadingAppointments(true);
-    fetchAppointments(tenant.id, rangeFrom, rangeTo)
-      .then((rows) => {
+    Promise.all([
+      fetchAppointments(tenant.id, rangeFrom, rangeTo),
+      fetchPendingTransfers(tenant.id),
+    ])
+      .then(([rows, pending]) => {
         if (active) {
           setAppointments(rows);
+          setPendingTransferConfirmations(pending);
           setError(null);
         }
       })
@@ -185,12 +215,13 @@ export function useAdminDashboard(
     return () => {
       active = false;
     };
-  }, [tenant?.id, rangeFrom, rangeTo, fetchAppointments]);
+  }, [tenant?.id, rangeFrom, rangeTo, fetchAppointments, fetchPendingTransfers]);
 
   // Realtime: avisos + refetch si el cambio afecta el rango visible
   useEffect(() => {
     if (!tenant?.id) return;
     let timer;
+    let pendingTimer;
     const channel = supabase
       .channel(`appointments-${tenant.id}`)
       .on(
@@ -204,6 +235,7 @@ export function useAdminDashboard(
         (payload) => {
           const row = payload.new;
           const id = row?.id;
+          const old = payload.old;
 
           if (payload.eventType === "INSERT" && row && id) {
             if (ignoreRealtimeIdsRef.current.has(id)) {
@@ -219,7 +251,7 @@ export function useAdminDashboard(
           if (
             payload.eventType === "UPDATE" &&
             row &&
-            payload.old?.payment_status === "pending" &&
+            old?.payment_status === "pending" &&
             row.payment_status === "paid"
           ) {
             if (!ignoreRealtimeIdsRef.current.has(id)) {
@@ -227,7 +259,36 @@ export function useAdminDashboard(
             }
           }
 
-          const changedDate = row?.date || payload.old?.date;
+          if (
+            payload.eventType === "UPDATE" &&
+            row &&
+            !old?.transfer_reported_at &&
+            row.transfer_reported_at &&
+            row.payment_status === "pending"
+          ) {
+            if (!ignoreRealtimeIdsRef.current.has(id)) {
+              onRealtimeRef.current?.({ type: "transfer_claimed", appointment: row });
+            }
+          }
+
+          const affectsPendingTransfers =
+            payload.eventType === "DELETE" ||
+            row?.deposit_method === "alias" ||
+            old?.deposit_method === "alias" ||
+            Boolean(row?.transfer_reported_at) ||
+            Boolean(old?.transfer_reported_at) ||
+            (old?.payment_status === "pending" && row?.payment_status === "paid");
+
+          if (affectsPendingTransfers) {
+            clearTimeout(pendingTimer);
+            pendingTimer = setTimeout(() => {
+              fetchPendingTransfers(tenant.id)
+                .then(setPendingTransferConfirmations)
+                .catch(() => {});
+            }, 200);
+          }
+
+          const changedDate = row?.date || old?.date;
           const { from, to } = rangeRef.current;
           if (changedDate && !inRange(changedDate, from, to)) return;
           clearTimeout(timer);
@@ -242,29 +303,48 @@ export function useAdminDashboard(
       .subscribe();
     return () => {
       clearTimeout(timer);
+      clearTimeout(pendingTimer);
       supabase.removeChannel(channel);
     };
-  }, [tenant?.id, fetchAppointments]);
+  }, [tenant?.id, fetchAppointments, fetchPendingTransfers]);
 
   const reloadAppointments = useCallback(async () => {
     if (!tenant?.id) return;
     const r = rangeRef.current;
-    setAppointments(await fetchAppointments(tenant.id, r.from, r.to));
-  }, [tenant?.id, fetchAppointments]);
+    const [rows, pending] = await Promise.all([
+      fetchAppointments(tenant.id, r.from, r.to),
+      fetchPendingTransfers(tenant.id),
+    ]);
+    setAppointments(rows);
+    setPendingTransferConfirmations(pending);
+  }, [tenant?.id, fetchAppointments, fetchPendingTransfers]);
 
   async function markDepositPaid(appointmentId) {
-    const { error: payErr } = await supabase
-      .from("appointments")
-      .update({ payment_status: "paid", status: "confirmed", expires_at: null })
-      .eq("id", appointmentId);
-    if (payErr) throw new Error("No se pudo marcar la seña como paga.");
+    const { data, error: rpcErr } = await supabase.rpc("confirm_deposit_transfer", {
+      p_appointment_id: appointmentId,
+    });
+    if (rpcErr) {
+      // Fallback por si la migración aún no corrió: update directo
+      const { error: payErr } = await supabase
+        .from("appointments")
+        .update({ payment_status: "paid", status: "confirmed", expires_at: null })
+        .eq("id", appointmentId);
+      if (payErr) throw new Error("No se pudo marcar la seña como paga.");
+    }
     setAppointments((prev) =>
       prev.map((a) =>
         a.id === appointmentId
-          ? { ...a, payment_status: "paid", status: "confirmed", expires_at: null }
+          ? {
+              ...a,
+              payment_status: "paid",
+              status: "confirmed",
+              expires_at: null,
+              ...(data?.deposit_method ? { deposit_method: data.deposit_method } : {}),
+            }
           : a
       )
     );
+    setPendingTransferConfirmations((prev) => prev.filter((a) => a.id !== appointmentId));
   }
 
   async function markRefundDone(appointmentId) {
@@ -282,6 +362,7 @@ export function useAdminDashboard(
       .eq("id", appointmentId);
     if (cancelErr) throw new Error("No se pudo cancelar el turno.");
     setAppointments((prev) => prev.filter((a) => a.id !== appointmentId));
+    setPendingTransferConfirmations((prev) => prev.filter((a) => a.id !== appointmentId));
   }
 
   /** Cancela todos los turnos activos de una fecha. Devuelve las filas canceladas (para avisar por email). */
@@ -301,6 +382,7 @@ export function useAdminDashboard(
     if (cancelErr) throw new Error("No se pudieron cancelar los turnos del día.");
 
     setAppointments((prev) => prev.filter((a) => a.date !== date));
+    setPendingTransferConfirmations((prev) => prev.filter((a) => a.date !== date));
     return toCancel;
   }
 
@@ -382,6 +464,7 @@ export function useAdminDashboard(
     schedules,
     schedulesCount,
     appointments,
+    pendingTransferConfirmations,
     clientFields,
     setStations,
     cancelAppointment,
@@ -391,6 +474,7 @@ export function useAdminDashboard(
     markDepositPaid,
     markRefundDone,
     createManualAppointment,
+    refreshPendingTransfers,
     reload: reloadAppointments,
     retry: loadBaseData,
   };

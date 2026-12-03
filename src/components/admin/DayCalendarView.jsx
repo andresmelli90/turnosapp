@@ -18,6 +18,7 @@ import {
   getStationOpenIntervals,
   isMinuteWithinOpenIntervals,
 } from "../../utils/availability";
+import { getAppointmentStatusIcon } from "./depositBadge";
 
 const ROW_H = 40;
 const SLOT_MIN = 30;
@@ -511,6 +512,8 @@ export function DayCalendarView({
                         const color =
                           stationColor.get(app.station_id) || STATION_COLORS[0];
                         const side = overlapStyle(pack, 2);
+                        const status = getAppointmentStatusIcon(app);
+                        const StatusIcon = status.Icon;
                         return (
                           <button
                             key={app.id}
@@ -526,11 +529,17 @@ export function DayCalendarView({
                               height: Math.min(height, totalH - top - 4),
                               ...side,
                             }}
-                            title={`${app.client_name} · ${String(app.start_time).slice(0, 5)}–${String(app.end_time).slice(0, 5)}`}
+                            title={`${app.client_name} · ${String(app.start_time).slice(0, 5)}–${String(app.end_time).slice(0, 5)} · ${status.label}`}
                           >
-                            <p className="truncate text-[11px] font-bold leading-tight">
-                              {String(app.start_time).slice(0, 5)} {app.client_name}
-                              {app.services?.name ? ` - ${app.services.name}` : ""}
+                            <p className="flex items-start gap-1 truncate text-[11px] font-bold leading-tight">
+                              <StatusIcon
+                                className={`mt-px h-3 w-3 shrink-0 ${status.cls}`}
+                                aria-label={status.label}
+                              />
+                              <span className="min-w-0 truncate">
+                                {String(app.start_time).slice(0, 5)} {app.client_name}
+                                {app.services?.name ? ` - ${app.services.name}` : ""}
+                              </span>
                             </p>
                           </button>
                         );

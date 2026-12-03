@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowUpRight,
+  Banknote,
   BarChart3,
   Bell,
   BellOff,
@@ -48,11 +49,12 @@ import { DayToolbar } from "../../components/admin/DayToolbar";
 import { StationColumn } from "../../components/admin/StationColumn";
 import { ManualBookingModal } from "../../components/admin/ManualBookingModal";
 import { OnboardingChecklist } from "../../components/admin/OnboardingChecklist";
+import { PendingTransfersMenu } from "../../components/admin/PendingTransfersMenu";
+import { getDepositBadge } from "../../components/admin/depositBadge";
 import { WeekCalendarView, shiftWeekFromDate } from "../../components/admin/WeekCalendarView";
 import { MonthCalendarView } from "../../components/admin/MonthCalendarView";
 import { DayCalendarView } from "../../components/admin/DayCalendarView";
 import { AppointmentDetailModal } from "../../components/admin/AppointmentDetailModal";
-import { getDepositBadge } from "../../components/admin/depositBadge";
 
 const headerBtn =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line/80 bg-surface/80 px-3 py-2 text-xs font-semibold text-fg shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/50 hover:bg-surface hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
@@ -87,6 +89,7 @@ export function DashboardPage() {
   const [dateReady, setDateReady] = useState(false);
   const [viewMode, setViewMode] = useState(loadViewMode);
   const [filter, setFilter] = useState("all");
+  const [pendingTransfersOpen, setPendingTransfersOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [modal, setModal] = useState({
     open: false,
@@ -175,10 +178,17 @@ export function DashboardPage() {
     const who = row.client_name || "Cliente";
 
     let message;
+    let browserTitle = "Nuevo turno";
     if (type === "paid") {
       message = dayLabel
         ? `Seña pagada: ${who} · ${dayLabel} ${time} hs`
         : `Seña pagada: ${who} · ${time} hs · ${serviceName}`;
+      browserTitle = "Seña acreditada";
+    } else if (type === "transfer_claimed") {
+      message = dayLabel
+        ? `Cliente dice que transfirió la seña: ${who} · ${dayLabel} ${time} hs`
+        : `Cliente dice que transfirió la seña: ${who} · ${time} hs · ${serviceName}`;
+      browserTitle = "Transferencia informada";
     } else if (row.status === "pending_payment") {
       message = dayLabel
         ? `Nueva reserva (pendiente de seña): ${who} · ${dayLabel} ${time} hs`
@@ -190,7 +200,11 @@ export function DashboardPage() {
     }
 
     if (prefs.toasts) toastRef.current.info(message, 7000);
-    if (prefs.sound) playNotifyChime(type === "paid" ? "paid" : "created");
+    if (prefs.sound) {
+      playNotifyChime(
+        type === "paid" || type === "transfer_claimed" ? "paid" : "created"
+      );
+    }
 
     if (
       prefs.browser &&
@@ -199,7 +213,7 @@ export function DashboardPage() {
       document.visibilityState === "hidden"
     ) {
       try {
-        new Notification(type === "paid" ? "Seña acreditada" : "Nuevo turno", {
+        new Notification(browserTitle, {
           body: message,
           tag: `appt-${row.id}-${type}`,
         });
@@ -235,6 +249,7 @@ export function DashboardPage() {
     schedules,
     schedulesCount,
     appointments,
+    pendingTransferConfirmations,
     clientFields,
     setStations,
     cancelAppointment,
@@ -330,6 +345,7 @@ export function DashboardPage() {
       total: dayAppointments.length,
       paidCount: 0,
       pendingCount: 0,
+      transferReportedCount: 0,
       refundCount: 0,
       noneCount: 0,
       paidTotal: 0,
@@ -344,6 +360,9 @@ export function DashboardPage() {
         s.paidTotal += Number(a.deposit_amount ?? 0);
       } else if (key === "refund") {
         s.refundCount++;
+      } else if (key === "transfer_reported") {
+        s.transferReportedCount++;
+        s.pendingCount++;
       } else if (key === "pending") {
         s.pendingCount++;
       } else {
@@ -361,6 +380,11 @@ export function DashboardPage() {
   const filters = [
     { id: "all", label: "Todos", count: stats.total },
     { id: "paid", label: "Seña paga", count: stats.paidCount },
+    {
+      id: "transfer_reported",
+      label: "Por confirmar",
+      count: stats.transferReportedCount,
+    },
     { id: "pending", label: "Pendiente", count: stats.pendingCount },
     { id: "refund", label: "Devolver", count: stats.refundCount },
     { id: "none", label: "Sin seña", count: stats.noneCount },
@@ -609,8 +633,44 @@ export function DashboardPage() {
         toast.success("Devolución marcada como hecha.");
       } else {
         setMarkingPaidId(confirm.app.id);
-        await markDepositPaid(confirm.app.id);
-        toast.success("Seña marcada como paga.");
+        const app = confirm.app;
+        await markDepositPaid(app.id);
+
+        let emailOk = false;
+        if (app.client_email) {
+          const { data: mailData, error: mailErr } = await supabase.functions.invoke(
+            "send-appointment-email",
+            { body: { appointmentId: app.id, type: "confirmation" } }
+          );
+          emailOk = !mailErr && !mailData?.error && mailData?.skipped !== "no_email";
+        }
+
+        const waText = `Hola ${app.client_name || ""}! Confirmamos que recibimos tu seña${
+          Number(app.deposit_amount) > 0
+            ? ` de ${Number(app.deposit_amount).toLocaleString("es-AR", {
+                style: "currency",
+                currency: "ARS",
+                maximumFractionDigits: 0,
+              })}`
+            : ""
+        }. Tu turno el ${app.date} a las ${String(app.start_time || "").slice(0, 5)} hs quedó confirmado. ¡Te esperamos!`;
+        const wa = whatsappUrl(app.client_phone, waText);
+
+        if (emailOk && wa) {
+          toast.success("Seña confirmada. Email enviado. Abrí WhatsApp para avisar también.");
+          window.open(wa, "_blank", "noopener,noreferrer");
+        } else if (emailOk) {
+          toast.success("Seña confirmada. Se avisó al cliente por email.");
+        } else if (wa) {
+          toast.success(
+            app.client_email
+              ? "Seña confirmada. No se pudo enviar el email; abrí WhatsApp para avisar."
+              : "Seña confirmada. Abrí WhatsApp para avisar al cliente."
+          );
+          window.open(wa, "_blank", "noopener,noreferrer");
+        } else {
+          toast.success("Seña marcada como paga.");
+        }
       }
 
       setConfirm(null);
@@ -641,6 +701,23 @@ export function DashboardPage() {
 
   const handleMarkPaid = useCallback((app) => setConfirm({ kind: "paid", app }), []);
   const handleMarkRefund = useCallback((app) => setConfirm({ kind: "refund", app }), []);
+
+  const handleSelectPendingTransfer = useCallback((app) => {
+    setPendingTransfersOpen(false);
+    setMobileMenuOpen(false);
+    if (app?.date) {
+      setSelectedDate(app.date);
+      setViewMode("stations");
+      setFilter("transfer_reported");
+    }
+    setDetailApp(app);
+  }, []);
+
+  const handleConfirmPendingTransfer = useCallback((app) => {
+    setPendingTransfersOpen(false);
+    setMobileMenuOpen(false);
+    setConfirm({ kind: "paid", app });
+  }, []);
   const handleCancelApp = useCallback((app) => {
     setConfirm({ kind: "cancel", app });
   }, []);
@@ -756,6 +833,20 @@ export function DashboardPage() {
               <span className="hidden sm:inline">Nuevo turno</span>
             </button>
 
+            <PendingTransfersMenu
+              items={pendingTransferConfirmations}
+              open={pendingTransfersOpen}
+              onToggle={() => {
+                setPendingTransfersOpen((o) => !o);
+                setNotifyMenuOpen(false);
+                setMobileMenuOpen(false);
+              }}
+              onClose={() => setPendingTransfersOpen(false)}
+              onSelect={handleSelectPendingTransfer}
+              onConfirm={handleConfirmPendingTransfer}
+              markingPaidId={markingPaidId}
+            />
+
             {/* Acciones secundarias: menú en móvil */}
             <div className="relative md:hidden" ref={mobileMenuRef}>
               <button
@@ -763,12 +854,20 @@ export function DashboardPage() {
                 onClick={() => {
                   setMobileMenuOpen((o) => !o);
                   setNotifyMenuOpen(false);
+                  setPendingTransfersOpen(false);
                 }}
-                className={headerBtn}
+                className={`relative ${headerBtn}`}
                 aria-expanded={mobileMenuOpen}
                 aria-label={mobileMenuOpen ? "Cerrar menú" : "Abrir menú"}
               >
                 {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                {!mobileMenuOpen && pendingTransferConfirmations.length > 0 && (
+                  <span className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-extrabold text-accent-fg">
+                    {pendingTransferConfirmations.length > 9
+                      ? "9+"
+                      : pendingTransferConfirmations.length}
+                  </span>
+                )}
               </button>
 
               {mobileMenuOpen && (
@@ -813,6 +912,23 @@ export function DashboardPage() {
                     <Settings className="h-4 w-4 text-accent-text" />
                     Configuración
                   </Link>
+                  <div className="my-1 border-t border-line" />
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setPendingTransfersOpen(true);
+                    }}
+                  >
+                    <Banknote className="h-4 w-4 text-accent-text" />
+                    <span className="flex-1 text-left">Señas por confirmar</span>
+                    {pendingTransferConfirmations.length > 0 && (
+                      <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-extrabold tabular-nums text-accent-fg">
+                        {pendingTransferConfirmations.length}
+                      </span>
+                    )}
+                  </button>
                   <div className="my-1 border-t border-line" />
                   <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wide text-muted">
                     Avisos de turnos nuevos
@@ -920,7 +1036,10 @@ export function DashboardPage() {
               <div className="relative" ref={notifyMenuRef}>
                 <button
                   type="button"
-                  onClick={() => setNotifyMenuOpen((o) => !o)}
+                  onClick={() => {
+                    setNotifyMenuOpen((o) => !o);
+                    setPendingTransfersOpen(false);
+                  }}
                   className={headerBtn}
                   aria-expanded={notifyMenuOpen}
                   aria-haspopup="true"
@@ -1333,7 +1452,10 @@ export function DashboardPage() {
                 ? "¿Cancelar este turno?"
                 : confirm?.kind === "refund"
                   ? "¿Marcar la seña como devuelta?"
-                  : "¿Marcar la seña como paga?"
+                  : confirm?.app?.transfer_reported_at ||
+                      confirm?.app?.deposit_method === "alias"
+                    ? "¿Confirmar transferencia de seña?"
+                    : "¿Marcar la seña como paga?"
         }
         description={
           confirm?.kind === "emails"
@@ -1348,9 +1470,19 @@ export function DashboardPage() {
                       ? " · Se enviará un email al cliente."
                       : " · Sin email: no se podrá avisar."
                   }`
-                : confirm
-                  ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}`
-                  : ""
+                : confirm?.kind === "paid"
+                  ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}${
+                      confirm.app.transfer_reference
+                        ? ` · Ref: ${confirm.app.transfer_reference}`
+                        : ""
+                    }${
+                      confirm.app.deposit_method === "alias"
+                        ? " · Se confirmará la transferencia y avisaremos al cliente por email/WhatsApp."
+                        : " · Se marcará la seña como paga."
+                    }`
+                  : confirm
+                    ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}`
+                    : ""
         }
         confirmLabel={
           confirm?.kind === "emails"
@@ -1361,7 +1493,9 @@ export function DashboardPage() {
                 ? "Sí, cancelar turno"
                 : confirm?.kind === "refund"
                   ? "Sí, ya la devolví"
-                  : "Sí, marcar paga"
+                  : confirm?.app?.deposit_method === "alias"
+                    ? "Sí, acredité la transferencia"
+                    : "Sí, marcar paga"
         }
         cancelLabel="Volver"
         onConfirm={runConfirm}

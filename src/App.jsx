@@ -18,6 +18,9 @@ const CancelBookingPage = lazy(() =>
 const PaymentResultPage = lazy(() =>
   import("./pages/public/PaymentResultPage").then((m) => ({ default: m.PaymentResultPage }))
 );
+const AliasDepositPage = lazy(() =>
+  import("./pages/public/AliasDepositPage").then((m) => ({ default: m.AliasDepositPage }))
+);
 const LoginPage = lazy(() =>
   import("./pages/admin/LoginPage").then((m) => ({ default: m.LoginPage }))
 );
@@ -43,7 +46,7 @@ function RouteFallback() {
       </div>
     );
   }
-  if (pathname === "/pago") {
+  if (pathname === "/pago" || pathname === "/confirmacion") {
     return (
       <div
         style={{
@@ -85,6 +88,7 @@ export default function App() {
               <Route path="/login" element={<LoginPage />} />
               <Route path="/cancel/:token" element={<CancelBookingPage />} />
               <Route path="/pago" element={<PaymentResultPage />} />
+              <Route path="/confirmacion" element={<AliasDepositPage />} />
               <Route element={<ProtectedRoute />}>
                 <Route element={<AdminLayout />}>
                   <Route path="/admin" element={<DashboardPage />} />

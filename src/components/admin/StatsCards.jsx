@@ -74,8 +74,18 @@ export function StatsCards({ stats }) {
         icon={CalendarDays}
         label="Señas pendientes"
         value={stats.pendingCount}
-        description={`${stats.noneCount} ${stats.noneCount === 1 ? "turno sin seña" : "turnos sin seña"}`}
-        tone={stats.pendingCount > 0 ? "warn" : "neutral"}
+        description={
+          stats.transferReportedCount > 0
+            ? `${stats.transferReportedCount} por confirmar transferencia`
+            : `${stats.noneCount} ${stats.noneCount === 1 ? "turno sin seña" : "turnos sin seña"}`
+        }
+        tone={
+          stats.transferReportedCount > 0
+            ? "warn"
+            : stats.pendingCount > 0
+              ? "warn"
+              : "neutral"
+        }
         accent
       />
     </section>

@@ -19,6 +19,10 @@ const BOOKING_ERRORS = {
   service_not_found: "El servicio elegido ya no está disponible.",
   station_not_found: "El profesional elegido ya no está disponible.",
   tenant_not_found: "Este comercio no está disponible por el momento.",
+  deposit_method_required: "Elegí cómo querés pagar la seña.",
+  deposit_method_unavailable: "Ese medio de pago no está disponible. Elegí otro.",
+  deposit_unavailable:
+    "El local pide seña pero todavía no configuró un medio de pago. Escribile al local.",
 };
 
 function friendlyBookingError(err) {
@@ -69,7 +73,7 @@ export function useTenantBooking(slug) {
       const { data: tenantData, error: tenantErr } = await supabase
         .from("tenants_public")
         .select(
-          "id, business_name, slug, phone, allow_station_choice, require_deposit, default_deposit_amount, timezone, booking_window_days, logo_url, address, ask_client_email, require_client_email, ask_client_phone, require_client_phone"
+          "id, business_name, slug, phone, allow_station_choice, require_deposit, default_deposit_amount, timezone, booking_window_days, logo_url, address, ask_client_email, require_client_email, ask_client_phone, require_client_phone, alias_transfer_enabled, transfer_alias, transfer_holder_name, transfer_cuit, transfer_notes, deposit_mp_available"
         )
         .eq("slug", slug.toLowerCase())
         .maybeSingle();
@@ -182,6 +186,7 @@ export function useTenantBooking(slug) {
     clientPhone,
     clientEmail,
     customFields = {},
+    depositMethod = null,
   }) {
     const { data, error: rpcErr } = await supabase.rpc("create_public_booking", {
       p_tenant_id: tenant.id,
@@ -193,6 +198,7 @@ export function useTenantBooking(slug) {
       p_client_phone: clientPhone,
       p_client_email: clientEmail?.trim() || null,
       p_custom_fields: customFields,
+      p_deposit_method: depositMethod || null,
     });
 
     if (rpcErr) {
