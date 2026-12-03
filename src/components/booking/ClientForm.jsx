@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { isValidEmail, isValidPhone } from "../../lib/format";
+import { CustomFieldsInputs } from "./CustomFieldsInputs";
 
 function Field({ id, label, hint, error, children }) {
   return (
@@ -36,6 +37,12 @@ export function ClientForm({
   onRememberChange,
   showErrors,
   askEmail = true,
+  requireEmail = false,
+  askPhone = true,
+  requirePhone = false,
+  customFields = [],
+  customValues = {},
+  onCustomChange,
 }) {
   const [touched, setTouched] = useState({});
   const nameError =
@@ -43,14 +50,20 @@ export function ClientForm({
       ? "Ingresá tu nombre y apellido."
       : null;
   const phoneError =
-    (touched.phone || showErrors) && !isValidPhone(phone)
-      ? "Ingresá un WhatsApp válido, con código de área (ej. 261 555 1234)."
+    askPhone &&
+    (touched.phone || showErrors) &&
+    !isValidPhone(phone, { required: requirePhone })
+      ? requirePhone
+        ? "Ingresá un WhatsApp válido, con código de área (ej. 261 555 1234)."
+        : "Ingresá un WhatsApp válido (ej. 261 555 1234) o dejalo vacío."
       : null;
   const emailError =
     askEmail &&
     (touched.email || showErrors) &&
-    !isValidEmail(email)
-      ? "Ingresá un email válido (o dejalo vacío)."
+    !isValidEmail(email, { required: requireEmail })
+      ? requireEmail
+        ? "Ingresá un email válido."
+        : "Ingresá un email válido (o dejalo vacío)."
       : null;
 
   return (
@@ -70,36 +83,54 @@ export function ClientForm({
           className={inputCls(nameError)}
         />
       </Field>
-      <Field
-        id="client-phone"
-        label="WhatsApp"
-        error={phoneError}
-        hint="Solo lo usamos para recordarte el turno."
-      >
-        <input
+      {askPhone && (
+        <Field
           id="client-phone"
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel"
-          value={phone}
-          maxLength={20}
-          placeholder="Ej. 261 555 1234"
-          aria-invalid={Boolean(phoneError)}
-          aria-describedby={
-            phoneError ? "client-phone-error" : "client-phone-hint"
+          label={
+            requirePhone ? (
+              "WhatsApp"
+            ) : (
+              <>
+                WhatsApp <span className="font-normal text-muted">(opcional)</span>
+              </>
+            )
           }
-          onChange={(e) => onChange({ phone: e.target.value })}
-          onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
-          className={inputCls(phoneError)}
-        />
-      </Field>
+          error={phoneError}
+          hint={
+            requirePhone
+              ? "Lo usamos para recordarte el turno."
+              : "Si lo cargás, el local puede recordarte el turno por WhatsApp."
+          }
+        >
+          <input
+            id="client-phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            value={phone}
+            maxLength={20}
+            placeholder="Ej. 261 555 1234"
+            aria-invalid={Boolean(phoneError)}
+            aria-describedby={
+              phoneError ? "client-phone-error" : "client-phone-hint"
+            }
+            onChange={(e) => onChange({ phone: e.target.value })}
+            onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
+            className={inputCls(phoneError)}
+          />
+        </Field>
+      )}
       {askEmail && (
         <Field
           id="client-email"
           label={
-            <>
-              Email <span className="font-normal text-muted">(opcional)</span>
-            </>
+            requireEmail ? (
+              "Email"
+            ) : (
+              <>
+                Email <span className="font-normal text-muted">(opcional)</span>
+              </>
+            )
           }
           error={emailError}
           hint="Te enviamos la confirmación y un recordatorio el día anterior."
@@ -121,6 +152,14 @@ export function ClientForm({
             className={inputCls(emailError)}
           />
         </Field>
+      )}
+      {customFields.length > 0 && typeof onCustomChange === "function" && (
+        <CustomFieldsInputs
+          fields={customFields}
+          values={customValues}
+          onChange={onCustomChange}
+          showErrors={showErrors}
+        />
       )}
       <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
         <input

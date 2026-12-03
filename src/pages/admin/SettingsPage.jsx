@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
+  CreditCard,
   Edit2,
   Plus,
   Power,
@@ -11,14 +12,18 @@ import {
   Trash2,
   Users,
   Store,
+  Unplug,
   X,
   Clock,
+  Contact,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { ScheduleEditor } from "./ScheduleEditor";
+import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { updateStationName } from "../../lib/stations";
 import { Spinner } from "../../components/ui/Skeleton";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { useToast } from "../../components/ui/Toast";
 
 const INPUT_CLASS =
   "w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15";
@@ -52,6 +57,7 @@ const TIMEZONE_OPTIONS = [
 
 const TABS = [
   { id: "comercio", label: "Comercio", icon: Store },
+  { id: "cliente", label: "Cliente", icon: Contact },
   { id: "puestos", label: "Puestos", icon: Users },
   { id: "servicios", label: "Servicios", icon: Scissors },
   { id: "horarios", label: "Horarios", icon: Clock },
@@ -90,10 +96,11 @@ function Switch({ checked, onChange, id }) {
   );
 }
 
-const VALID_TABS = new Set(["comercio", "puestos", "servicios", "horarios"]);
+const VALID_TABS = new Set(["comercio", "cliente", "puestos", "servicios", "horarios"]);
 
 export function SettingsPage() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabFromUrl = searchParams.get("tab");
 
@@ -123,11 +130,17 @@ export function SettingsPage() {
   const [logoUrl, setLogoUrl] = useState("");
   const [notifyEmail, setNotifyEmail] = useState("");
   const [askClientEmail, setAskClientEmail] = useState(true);
+  const [requireClientEmail, setRequireClientEmail] = useState(false);
+  const [askClientPhone, setAskClientPhone] = useState(true);
+  const [requireClientPhone, setRequireClientPhone] = useState(false);
   const [allowStationChoice, setAllowStationChoice] = useState(true);
   const [requireDeposit, setRequireDeposit] = useState(false);
   const [defaultDepositAmount, setDefaultDepositAmount] = useState("");
   const [savingTenant, setSavingTenant] = useState(false);
   const [tenantSavedMsg, setTenantSavedMsg] = useState(false);
+  const [mpConnecting, setMpConnecting] = useState(false);
+  const [mpDisconnecting, setMpDisconnecting] = useState(false);
+  const [mpDisconnectConfirm, setMpDisconnectConfirm] = useState(false);
 
   const [newStationName, setNewStationName] = useState("");
   const [addingStation, setAddingStation] = useState(false);
@@ -151,6 +164,9 @@ export function SettingsPage() {
   const [errorMsg, setErrorMsg] = useState(null);
   const [schedules, setSchedules] = useState([]);
   const [savingSchedules, setSavingSchedules] = useState(false);
+  const [clientFields, setClientFields] = useState([]);
+  const [savingContactFlags, setSavingContactFlags] = useState(false);
+  const [contactFlagsSaved, setContactFlagsSaved] = useState(false);
 
   const [editingStationId, setEditingStationId] = useState(null);
   const [editStationName, setEditStationName] = useState("");
@@ -160,6 +176,27 @@ export function SettingsPage() {
   const [deletingStation, setDeletingStation] = useState(false);
 
   const subscriptionActive = tenant?.subscription_status === "active";
+  const mpConnected = Boolean(tenant?.mp_connected_at);
+
+  useEffect(() => {
+    const mp = searchParams.get("mp");
+    if (!mp) return;
+    if (mp === "ok") {
+      toast.success("Mercado Pago conectado. Las señas irán a tu cuenta.");
+    } else {
+      const reason = searchParams.get("reason");
+      toast.error(
+        reason === "expired"
+          ? "La autorización expiró. Probá de nuevo."
+          : "No se pudo conectar Mercado Pago. Probá de nuevo."
+      );
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("mp");
+    next.delete("reason");
+    if (!next.get("tab")) next.set("tab", "comercio");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, toast]);
 
   useEffect(() => {
     async function loadSettings() {
@@ -187,7 +224,7 @@ export function SettingsPage() {
           throw new Error("No se encontró el comercio.");
         }
 
-        const [stRes, srvRes, schRes] = await Promise.all([
+        const [stRes, srvRes, schRes, fieldsRes] = await Promise.all([
           supabase
             .from("stations")
             .select("*")
@@ -202,9 +239,15 @@ export function SettingsPage() {
             .from("schedules")
             .select("*")
             .eq("tenant_id", tenantData.id),
+          supabase
+            .from("client_form_fields")
+            .select("*")
+            .eq("tenant_id", tenantData.id)
+            .order("sort_order", { ascending: true }),
         ]);
 
         setTenant(tenantData);
+        setClientFields(fieldsRes.data ?? []);
         setBusinessName(tenantData.business_name);
         setSlug(tenantData.slug);
         setPhone(tenantData.phone ?? "");
@@ -214,6 +257,9 @@ export function SettingsPage() {
         setLogoUrl(tenantData.logo_url ?? "");
         setNotifyEmail(tenantData.notify_email ?? "");
         setAskClientEmail(tenantData.ask_client_email !== false);
+        setRequireClientEmail(Boolean(tenantData.require_client_email));
+        setAskClientPhone(tenantData.ask_client_phone !== false);
+        setRequireClientPhone(Boolean(tenantData.require_client_phone));
         setAllowStationChoice(Boolean(tenantData.allow_station_choice));
         setRequireDeposit(Boolean(tenantData.require_deposit));
         setDefaultDepositAmount(
@@ -232,6 +278,83 @@ export function SettingsPage() {
 
     loadSettings();
   }, [navigate]);
+
+  async function handleConnectMp() {
+    setMpConnecting(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("mp-oauth-start", {
+        body: {},
+      });
+      if (error) throw new Error(error.message || "No se pudo iniciar la vinculación.");
+      if (data?.error) throw new Error(data.error);
+      if (!data?.authUrl) throw new Error("Respuesta inválida del servidor.");
+      window.location.assign(data.authUrl);
+    } catch (err) {
+      setMpConnecting(false);
+      setErrorMsg(err.message || "No se pudo conectar Mercado Pago.");
+      toast.error(err.message || "No se pudo conectar Mercado Pago.");
+    }
+  }
+
+  async function handleDisconnectMp() {
+    setMpDisconnecting(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("mp-oauth-disconnect", {
+        body: {},
+      });
+      if (error) throw new Error(error.message || "No se pudo desconectar.");
+      if (data?.error) throw new Error(data.error);
+      setTenant((prev) =>
+        prev
+          ? {
+              ...prev,
+              mp_connected_at: null,
+              mp_nickname: null,
+              mp_collector_id: null,
+            }
+          : prev
+      );
+      setMpDisconnectConfirm(false);
+      toast.success("Mercado Pago desconectado.");
+    } catch (err) {
+      setErrorMsg(err.message || "No se pudo desconectar Mercado Pago.");
+      toast.error(err.message || "No se pudo desconectar Mercado Pago.");
+    } finally {
+      setMpDisconnecting(false);
+    }
+  }
+
+  async function handleSaveContactFlags() {
+    if (!tenant) return;
+    setSavingContactFlags(true);
+    setErrorMsg(null);
+    setContactFlagsSaved(false);
+    const { data, error } = await supabase
+      .from("tenants")
+      .update({
+        ask_client_email: askClientEmail,
+        require_client_email: askClientEmail && requireClientEmail,
+        ask_client_phone: askClientPhone,
+        require_client_phone: askClientPhone && requireClientPhone,
+      })
+      .eq("id", tenant.id)
+      .select()
+      .single();
+    setSavingContactFlags(false);
+    if (error) {
+      setErrorMsg("No se pudieron guardar los datos de contacto.");
+      return;
+    }
+    setTenant(data);
+    setAskClientEmail(data.ask_client_email !== false);
+    setRequireClientEmail(Boolean(data.require_client_email));
+    setAskClientPhone(data.ask_client_phone !== false);
+    setRequireClientPhone(Boolean(data.require_client_phone));
+    setContactFlagsSaved(true);
+    setTimeout(() => setContactFlagsSaved(false), 2500);
+  }
 
   async function handleSaveTenant(e) {
     e.preventDefault();
@@ -272,7 +395,6 @@ export function SettingsPage() {
         address: address.trim() || null,
         logo_url: logoUrl.trim() || null,
         notify_email: notifyEmail.trim() || null,
-        ask_client_email: askClientEmail,
         allow_station_choice: allowStationChoice,
         require_deposit: requireDeposit,
         default_deposit_amount: parsedDefaultDeposit,
@@ -299,7 +421,6 @@ export function SettingsPage() {
     setAddress(data.address ?? "");
     setLogoUrl(data.logo_url ?? "");
     setNotifyEmail(data.notify_email ?? "");
-    setAskClientEmail(data.ask_client_email !== false);
     setDefaultDepositAmount(
       data.default_deposit_amount ? String(data.default_deposit_amount) : ""
     );
@@ -851,20 +972,6 @@ export function SettingsPage() {
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-bg p-3.5">
-                <div>
-                  <p className="text-sm font-medium text-fg">Pedir email en la reserva pública</p>
-                  <p className="text-xs text-muted">
-                    Campo opcional para enviar confirmación y recordatorio automático.
-                  </p>
-                </div>
-                <Switch
-                  id="switch-ask-email"
-                  checked={askClientEmail}
-                  onChange={setAskClientEmail}
-                />
-              </div>
-
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="settings-timezone" className="mb-1 block text-xs text-muted">
@@ -917,6 +1024,60 @@ export function SettingsPage() {
               </div>
 
               <div className="rounded-xl border border-line bg-bg p-3.5 space-y-3">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-fg">Mercado Pago</p>
+                    <p className="text-xs text-muted">
+                      Conectá tu cuenta para que las señas se acrediten directamente ahí.
+                    </p>
+                  </div>
+                  <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-accent-text" aria-hidden />
+                </div>
+
+                {mpConnected ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ok/25 bg-ok/10 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-fg">Conectado</p>
+                      <p className="truncate text-xs text-muted">
+                        {tenant.mp_nickname
+                          ? `@${tenant.mp_nickname}`
+                          : tenant.mp_collector_id
+                            ? `Cuenta ${tenant.mp_collector_id}`
+                            : "Cuenta vinculada"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMpDisconnectConfirm(true)}
+                      disabled={mpDisconnecting}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-fg hover:border-bad/40 hover:text-bad disabled:opacity-50"
+                    >
+                      <Unplug className="h-3.5 w-3.5" aria-hidden />
+                      Desconectar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleConnectMp}
+                      disabled={mpConnecting}
+                      className={`${PRIMARY_BTN} w-full sm:w-auto`}
+                    >
+                      <CreditCard className="h-4 w-4" aria-hidden />
+                      {mpConnecting ? "Redirigiendo…" : "Conectar Mercado Pago"}
+                    </button>
+                    {requireDeposit && (
+                      <p className="text-xs text-bad">
+                        Tenés la seña activada pero aún no conectaste Mercado Pago. Los clientes no
+                        van a poder pagar hasta que lo hagas.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-bg p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <p className="text-sm font-medium text-fg">Pedir seña para confirmar turnos</p>
@@ -965,6 +1126,26 @@ export function SettingsPage() {
               </div>
             </form>
           </section>
+        )}
+
+        {tab === "cliente" && (
+          <ClientSettingsPanel
+            tenant={tenant}
+            fields={clientFields}
+            setFields={setClientFields}
+            askClientEmail={askClientEmail}
+            setAskClientEmail={setAskClientEmail}
+            requireClientEmail={requireClientEmail}
+            setRequireClientEmail={setRequireClientEmail}
+            askClientPhone={askClientPhone}
+            setAskClientPhone={setAskClientPhone}
+            requireClientPhone={requireClientPhone}
+            setRequireClientPhone={setRequireClientPhone}
+            onSaveContactFlags={handleSaveContactFlags}
+            savingContact={savingContactFlags}
+            contactSaved={contactFlagsSaved}
+            setErrorMsg={setErrorMsg}
+          />
         )}
 
         {tab === "puestos" && (
@@ -1460,6 +1641,21 @@ export function SettingsPage() {
           </p>
         )}
       </ConfirmDialog>
+
+      <ConfirmDialog
+        open={mpDisconnectConfirm}
+        loading={mpDisconnecting}
+        danger
+        title="¿Desconectar Mercado Pago?"
+        description="Dejarás de poder cobrar señas hasta que vuelvas a conectar una cuenta."
+        confirmLabel="Sí, desconectar"
+        cancelLabel="Volver"
+        onConfirm={handleDisconnectMp}
+        onCancel={() => {
+          if (mpDisconnecting) return;
+          setMpDisconnectConfirm(false);
+        }}
+      />
     </div>
   );
 }

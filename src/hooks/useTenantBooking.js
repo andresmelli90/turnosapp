@@ -11,7 +11,8 @@ const BOOKING_ERRORS = {
   slot_in_past: "Ese horario ya pasó. Elegí uno más tarde.",
   date_out_of_range: "La fecha elegida no está disponible para reservar.",
   invalid_name: "Revisá tu nombre (entre 2 y 80 caracteres).",
-  invalid_phone: "Revisá tu número de WhatsApp.",
+  invalid_phone: "Revisá tu número de WhatsApp (o dejalo vacío).",
+  invalid_custom_field: "Completá los campos adicionales del formulario.",
   invalid_email: "Revisá tu email.",
   too_many_bookings:
     "Ya tenés varios turnos activos con este número. Comunicate con el local para agendar más.",
@@ -36,6 +37,7 @@ export function useTenantBooking(slug) {
   const [services, setServices] = useState([]);
   const [schedules, setSchedules] = useState([]);
   const [appointments, setAppointments] = useState([]);
+  const [clientFields, setClientFields] = useState([]);
   const tenantRef = useRef(null);
 
   const windowDays = Math.min(
@@ -67,7 +69,7 @@ export function useTenantBooking(slug) {
       const { data: tenantData, error: tenantErr } = await supabase
         .from("tenants_public")
         .select(
-          "id, business_name, slug, phone, allow_station_choice, require_deposit, default_deposit_amount, timezone, booking_window_days, logo_url, address, ask_client_email"
+          "id, business_name, slug, phone, allow_station_choice, require_deposit, default_deposit_amount, timezone, booking_window_days, logo_url, address, ask_client_email, require_client_email, ask_client_phone, require_client_phone"
         )
         .eq("slug", slug.toLowerCase())
         .maybeSingle();
@@ -79,7 +81,7 @@ export function useTenantBooking(slug) {
         throw new Error("No encontramos este comercio. Verificá que el enlace sea correcto.");
       }
 
-      const [stRes, srvRes, schRes, busy] = await Promise.all([
+      const [stRes, srvRes, schRes, busy, fieldsRes] = await Promise.all([
         supabase
           .from("stations")
           .select("id, name, is_active")
@@ -97,6 +99,12 @@ export function useTenantBooking(slug) {
           .select("station_id, day_of_week, start_time, end_time")
           .eq("tenant_id", tenantData.id),
         fetchBusy(tenantData),
+        supabase
+          .from("client_form_fields")
+          .select("id, field_key, label, field_type, required, options, sort_order")
+          .eq("tenant_id", tenantData.id)
+          .eq("is_active", true)
+          .order("sort_order"),
       ]);
 
       if (stRes.error || srvRes.error || schRes.error) {
@@ -109,6 +117,7 @@ export function useTenantBooking(slug) {
       setServices(srvRes.data ?? []);
       setSchedules(schRes.data ?? []);
       setAppointments(busy);
+      setClientFields(fieldsRes.data ?? []);
     } catch (err) {
       setError(err.message || "Ocurrió un error inesperado.");
     } finally {
@@ -172,6 +181,7 @@ export function useTenantBooking(slug) {
     clientName,
     clientPhone,
     clientEmail,
+    customFields = {},
   }) {
     const { data, error: rpcErr } = await supabase.rpc("create_public_booking", {
       p_tenant_id: tenant.id,
@@ -182,6 +192,7 @@ export function useTenantBooking(slug) {
       p_client_name: clientName,
       p_client_phone: clientPhone,
       p_client_email: clientEmail?.trim() || null,
+      p_custom_fields: customFields,
     });
 
     if (rpcErr) {
@@ -206,6 +217,7 @@ export function useTenantBooking(slug) {
     services,
     schedules,
     appointments,
+    clientFields,
     windowDays,
     createBooking,
     refresh: loadData,

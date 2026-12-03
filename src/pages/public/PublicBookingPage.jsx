@@ -7,6 +7,11 @@ import { getAvailableSlots, indexAppointments } from "../../utils/availability";
 import { resolveServiceDeposit } from "../../utils/deposit";
 import { DEFAULT_TIMEZONE, getNextDays, formatLongDate } from "../../lib/dates";
 import { isValidEmail, isValidPhone } from "../../lib/format";
+import {
+  emptyCustomValues,
+  serializeCustomValues,
+  validateCustomValues,
+} from "../../components/booking/CustomFieldsInputs";
 import { StepSection } from "../../components/booking/StepSection";
 import { ServiceSelector } from "../../components/booking/ServiceSelector";
 import { StationSelector } from "../../components/booking/StationSelector";
@@ -49,6 +54,7 @@ export function PublicBookingPage() {
     services,
     schedules,
     appointments,
+    clientFields,
     windowDays,
     createBooking,
     refresh,
@@ -65,12 +71,17 @@ export function PublicBookingPage() {
   const [clientName, setClientName] = useState(saved.name ?? "");
   const [clientPhone, setClientPhone] = useState(saved.phone ?? "");
   const [clientEmail, setClientEmail] = useState(saved.email ?? "");
+  const [customValues, setCustomValues] = useState({});
   const [remember, setRemember] = useState(true);
   const [showErrors, setShowErrors] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
   const [pendingPaymentId, setPendingPaymentId] = useState(null);
   const [confirmed, setConfirmed] = useState(null);
+
+  useEffect(() => {
+    setCustomValues(emptyCustomValues(clientFields));
+  }, [clientFields]);
 
   useEffect(() => {
     if (!tenant?.business_name) return;
@@ -134,11 +145,24 @@ export function PublicBookingPage() {
   }, [days, slotsByDay, selectedDate]);
 
   const askEmail = tenant?.ask_client_email !== false;
-  const phoneOk = isValidPhone(clientPhone);
+  const requireEmail = Boolean(tenant?.require_client_email) && askEmail;
+  const askPhone = tenant?.ask_client_phone !== false;
+  const requirePhone = Boolean(tenant?.require_client_phone) && askPhone;
+  const phoneOk = !askPhone || isValidPhone(clientPhone, { required: requirePhone });
   const nameOk = clientName.trim().length >= 2;
-  const emailOk = !askEmail || isValidEmail(clientEmail);
+  const emailOk = !askEmail || isValidEmail(clientEmail, { required: requireEmail });
+  const customOk =
+    Object.keys(validateCustomValues(clientFields, customValues, { showErrors: true })).length ===
+    0;
   const canConfirm = Boolean(
-    tenant && selectedService && selectedDate && activeSlot && nameOk && phoneOk && emailOk
+    tenant &&
+      selectedService &&
+      selectedDate &&
+      activeSlot &&
+      nameOk &&
+      phoneOk &&
+      emailOk &&
+      customOk
   );
 
   // Pasos con numeración dinámica
@@ -155,7 +179,7 @@ export function PublicBookingPage() {
     ? { id: "step-service", label: "Elegí un servicio" }
     : !activeSlot
     ? { id: "step-time", label: "Elegí un horario" }
-    : !nameOk || !phoneOk || !emailOk
+    : !nameOk || !phoneOk || !emailOk || !customOk
     ? { id: "step-client", label: "Completá tus datos" }
     : null;
 
@@ -190,8 +214,9 @@ export function PublicBookingPage() {
         date: selectedDate,
         startTime: activeSlot,
         clientName: clientName.trim(),
-        clientPhone: clientPhone.trim(),
+        clientPhone: askPhone ? clientPhone.trim() : "",
         clientEmail: askEmail ? clientEmail.trim() : "",
+        customFields: serializeCustomValues(clientFields, customValues),
       });
 
       if (remember) {
@@ -346,7 +371,7 @@ export function PublicBookingPage() {
             number={steps.client}
             title="Tus datos"
             hint="Para enviarte el recordatorio"
-            done={nameOk && phoneOk && emailOk}
+            done={nameOk && phoneOk && emailOk && customOk}
           >
             <ClientForm
               name={clientName}
@@ -355,6 +380,12 @@ export function PublicBookingPage() {
               remember={remember}
               showErrors={showErrors}
               askEmail={askEmail}
+              requireEmail={requireEmail}
+              askPhone={askPhone}
+              requirePhone={requirePhone}
+              customFields={clientFields}
+              customValues={customValues}
+              onCustomChange={setCustomValues}
               onChange={(patch) => {
                 if ("name" in patch) setClientName(patch.name);
                 if ("phone" in patch) setClientPhone(patch.phone);

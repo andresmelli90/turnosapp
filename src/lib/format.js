@@ -21,8 +21,10 @@ export function normalizeArPhone(raw) {
   return `549${digits}`;
 }
 
-export function isValidPhone(raw) {
+/** WhatsApp/teléfono: vacío = ok si no es required; si hay valor, 8–15 dígitos. */
+export function isValidPhone(raw, { required = false } = {}) {
   const digits = String(raw ?? "").replace(/\D/g, "");
+  if (!digits) return !required;
   return digits.length >= 8 && digits.length <= 15;
 }
 

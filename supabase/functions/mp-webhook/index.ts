@@ -1,5 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildPayloadFromAppointment, sendWithResend } from "../_shared/email.ts";
+import { getTenantMpToken } from "../_shared/mp.ts";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function trySendConfirmation(admin: ReturnType<typeof createClient>, appointmentId: string) {
   try {
@@ -23,7 +26,13 @@ const ok = (body: unknown = { ok: true }) =>
 const encoder = new TextEncoder();
 
 async function hmacHex(secret: string, message: string) {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
   const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -35,7 +44,6 @@ function safeEqual(a: string, b: string) {
   return diff === 0;
 }
 
-/** Valida la firma x-signature que Mercado Pago agrega a cada notificación. */
 async function isValidSignature(req: Request, dataId: string, secret: string) {
   const header = req.headers.get("x-signature") ?? "";
   const requestId = req.headers.get("x-request-id") ?? "";
@@ -55,21 +63,24 @@ Deno.serve(async (req) => {
   if (req.method === "GET") return new Response("ok", { status: 200 });
 
   try {
-    const mpAccessToken = Deno.env.get("MP_ACCESS_TOKEN");
     const webhookSecret = Deno.env.get("MP_WEBHOOK_SECRET");
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!mpAccessToken || !webhookSecret || !supabaseUrl || !serviceRoleKey) {
-      // Falla cerrado: sin secreto no se procesa nada (si no, cualquiera podría "confirmar pagos").
-      console.error("Faltan variables de entorno (MP_ACCESS_TOKEN, MP_WEBHOOK_SECRET, SUPABASE_*).");
+    if (!webhookSecret || !supabaseUrl || !serviceRoleKey) {
+      console.error("Faltan variables de entorno (MP_WEBHOOK_SECRET, SUPABASE_*).");
       return new Response(JSON.stringify({ ok: false }), { status: 500 });
     }
 
     const url = new URL(req.url);
     const body = await req.json().catch(() => ({} as Record<string, unknown>));
-    const topic = String(body.type ?? body.topic ?? url.searchParams.get("type") ?? url.searchParams.get("topic") ?? "");
+    const topic = String(
+      body.type ?? body.topic ?? url.searchParams.get("type") ?? url.searchParams.get("topic") ?? "",
+    );
     const paymentId = String(
-      (body.data as Record<string, unknown> | undefined)?.id ?? url.searchParams.get("data.id") ?? url.searchParams.get("id") ?? "",
+      (body.data as Record<string, unknown> | undefined)?.id ??
+        url.searchParams.get("data.id") ??
+        url.searchParams.get("id") ??
+        "",
     );
 
     if (topic !== "payment" || !paymentId) return ok({ ok: true, ignored: true });
@@ -79,25 +90,71 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ ok: false, error: "invalid_signature" }), { status: 401 });
     }
 
-    // Nunca se confía en el body: se consulta el pago real a Mercado Pago.
+    const admin = createClient(supabaseUrl, serviceRoleKey);
+
+    // appointmentId viaja en notification_url para resolver el token del comercio
+    // antes de consultar el pago (el token es del vendedor, no de la plataforma).
+    const appointmentHint = String(
+      url.searchParams.get("appointmentId") ??
+        (body as Record<string, unknown>).external_reference ??
+        "",
+    );
+
+    let tenantId: string | null = null;
+    let appointmentIdHint: string | null = UUID_RE.test(appointmentHint) ? appointmentHint : null;
+
+    if (appointmentIdHint) {
+      const { data: hintAppt } = await admin
+        .from("appointments")
+        .select("id, tenant_id")
+        .eq("id", appointmentIdHint)
+        .maybeSingle();
+      if (hintAppt) tenantId = hintAppt.tenant_id;
+    }
+
+    if (!tenantId) {
+      const { data: byPay } = await admin
+        .from("appointments")
+        .select("id, tenant_id")
+        .eq("mp_payment_id", String(paymentId))
+        .maybeSingle();
+      if (byPay) {
+        tenantId = byPay.tenant_id;
+        appointmentIdHint = byPay.id;
+      }
+    }
+
+    if (!tenantId) {
+      console.error("Webhook sin tenant resoluble para payment", paymentId);
+      return new Response(JSON.stringify({ ok: false, error: "unknown_tenant" }), { status: 502 });
+    }
+
+    let mpAccessToken: string;
+    try {
+      mpAccessToken = await getTenantMpToken(admin, tenantId);
+    } catch (err) {
+      console.error("Sin token MP para tenant", tenantId, err);
+      return new Response(JSON.stringify({ ok: false }), { status: 502 });
+    }
+
     const payRes = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
       headers: { Authorization: `Bearer ${mpAccessToken}` },
     });
     if (!payRes.ok) {
       console.error("Error consultando pago:", paymentId, payRes.status);
-      return new Response(JSON.stringify({ ok: false }), { status: 502 }); // MP reintenta
+      return new Response(JSON.stringify({ ok: false }), { status: 502 });
     }
     const payment = await payRes.json();
-    const appointmentId = payment.external_reference;
-    if (!appointmentId) return ok({ ok: true, missingReference: true });
+    const appointmentId = String(payment.external_reference || appointmentIdHint || "");
+    if (!appointmentId || !UUID_RE.test(appointmentId)) {
+      return ok({ ok: true, missingReference: true });
+    }
 
-    // Solo nos interesan los pagos aprobados; el resto se ignora (el cliente puede reintentar en el mismo checkout).
     if (payment.status !== "approved") return ok({ ok: true, status: payment.status });
 
-    const admin = createClient(supabaseUrl, serviceRoleKey);
     const { data: appt, error } = await admin
       .from("appointments")
-      .select("id, status, payment_status, deposit_amount, mp_payment_id")
+      .select("id, status, payment_status, deposit_amount, mp_payment_id, tenant_id")
       .eq("id", appointmentId)
       .single();
 
@@ -106,17 +163,31 @@ Deno.serve(async (req) => {
       return ok({ ok: true, unknownAppointment: true });
     }
 
-    // Idempotencia: MP puede notificar varias veces el mismo pago.
-    if (appt.payment_status === "paid" && appt.mp_payment_id === String(payment.id)) return ok({ ok: true, duplicate: true });
+    if (appt.tenant_id !== tenantId) {
+      console.error("Tenant mismatch en webhook", { paymentId, appointmentId });
+      return ok({ ok: true, tenantMismatch: true });
+    }
 
-    // Validar monto y moneda contra lo que el servidor guardó al crear la reserva.
+    if (appt.payment_status === "paid" && appt.mp_payment_id === String(payment.id)) {
+      return ok({ ok: true, duplicate: true });
+    }
+
     const expected = Number(appt.deposit_amount ?? 0);
     if (payment.currency_id !== "ARS" || Number(payment.transaction_amount) + 0.001 < expected) {
-      console.error("Monto/moneda no coinciden", { paymentId, expected, got: payment.transaction_amount, cur: payment.currency_id });
+      console.error("Monto/moneda no coinciden", {
+        paymentId,
+        expected,
+        got: payment.transaction_amount,
+        cur: payment.currency_id,
+      });
       return ok({ ok: true, amountMismatch: true });
     }
 
-    const paidFields = { payment_status: "paid", mp_payment_id: String(payment.id), expires_at: null };
+    const paidFields = {
+      payment_status: "paid",
+      mp_payment_id: String(payment.id),
+      expires_at: null,
+    };
 
     if (appt.status === "pending_payment" || appt.status === "confirmed") {
       const { error: updErr } = await admin
@@ -131,8 +202,6 @@ Deno.serve(async (req) => {
       return ok();
     }
 
-    // El pago llegó DESPUÉS de que la reserva venció (status = cancelled).
-    // Se intenta reactivar; si otra persona ya tomó el horario, se marca para devolver la plata.
     const { error: reviveErr } = await admin
       .from("appointments")
       .update({ ...paidFields, status: "confirmed" })
@@ -140,7 +209,6 @@ Deno.serve(async (req) => {
       .eq("status", "cancelled");
 
     if (reviveErr) {
-      // 23P01 = exclusion_violation: horario ocupado → requiere devolución manual en Mercado Pago
       console.error("Pago tardío sin horario disponible:", appt.id, reviveErr.code);
       await admin
         .from("appointments")
