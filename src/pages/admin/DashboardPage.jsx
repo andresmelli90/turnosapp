@@ -41,6 +41,15 @@ import {
 import { whatsappUrl } from "../../lib/format";
 import { loadNotifyPrefs, saveNotifyPrefs } from "../../lib/notifyPrefs";
 import {
+  appendNotifyHistory,
+  clearNotifyHistory,
+  loadNotifyHistory,
+  loadNotifyPanelOpen,
+  markAllNotifyHistoryRead,
+  saveNotifyPanelOpen,
+  unreadNotifyCount,
+} from "../../lib/notifyHistory";
+import {
   getDefaultCalendarPrefs,
   loadCalendarPrefs,
   resetCalendarPrefs,
@@ -56,6 +65,7 @@ import { StationColumn } from "../../components/admin/StationColumn";
 import { ManualBookingModal } from "../../components/admin/ManualBookingModal";
 import { OnboardingChecklist } from "../../components/admin/OnboardingChecklist";
 import { PendingTransfersMenu } from "../../components/admin/PendingTransfersMenu";
+import { NotificationHistoryPanel } from "../../components/admin/NotificationHistoryPanel";
 import { getDepositBadge } from "../../components/admin/depositBadge";
 import { WeekCalendarView, shiftWeekFromDate } from "../../components/admin/WeekCalendarView";
 import { MonthCalendarView } from "../../components/admin/MonthCalendarView";
@@ -132,10 +142,14 @@ export function DashboardPage() {
   });
   const [notifyMenuOpen, setNotifyMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [notifyHistory, setNotifyHistory] = useState([]);
+  const [notifyPanelOpen, setNotifyPanelOpen] = useState(() => loadNotifyPanelOpen());
   const notifyMenuRef = useRef(null);
   const mobileMenuRef = useRef(null);
 
   const servicesRef = useRef([]);
+  const appointmentsRef = useRef([]);
+  const tenantIdRef = useRef(null);
   const selectedDateRef = useRef(selectedDate);
   const toastRef = useRef(toast);
   const notifyPrefsRef = useRef(notifyPrefs);
@@ -176,10 +190,17 @@ export function DashboardPage() {
     setNotifyPrefs((prev) => saveNotifyPrefs({ ...prev, ...patch }));
   }, []);
 
+  const setNotifyPanel = useCallback((openOrUpdater) => {
+    setNotifyPanelOpen((prev) => {
+      const next =
+        typeof openOrUpdater === "function" ? openOrUpdater(prev) : Boolean(openOrUpdater);
+      return saveNotifyPanelOpen(next);
+    });
+  }, []);
+
   const handleRealtimeAppointment = useCallback(({ type, appointment: row }) => {
     if (!row) return;
     const prefs = notifyPrefsRef.current;
-    if (!prefs.toasts && !prefs.sound && !prefs.browser) return;
 
     const time = String(row.start_time || "").slice(0, 5);
     const serviceName =
@@ -190,6 +211,7 @@ export function DashboardPage() {
 
     let message;
     let browserTitle = "Nuevo turno";
+    let historyType = type || "created";
     if (type === "paid") {
       message = dayLabel
         ? `Seña pagada: ${who} · ${dayLabel} ${time} hs`
@@ -200,15 +222,45 @@ export function DashboardPage() {
         ? `Cliente dice que transfirió la seña: ${who} · ${dayLabel} ${time} hs`
         : `Cliente dice que transfirió la seña: ${who} · ${time} hs · ${serviceName}`;
       browserTitle = "Transferencia informada";
+    } else if (type === "cancelled") {
+      message = dayLabel
+        ? `Cliente canceló: ${who} · ${dayLabel} ${time} hs`
+        : `Cliente canceló: ${who} · ${time} hs · ${serviceName}`;
+      browserTitle = "Turno cancelado";
+      historyType = "cancelled";
+    } else if (type === "rescheduled") {
+      message = dayLabel
+        ? `Cliente reprogramó: ${who} · ${dayLabel} ${time} hs`
+        : `Cliente reprogramó: ${who} · ${time} hs · ${serviceName}`;
+      browserTitle = "Turno reprogramado";
+      historyType = "rescheduled";
     } else if (row.status === "pending_payment") {
       message = dayLabel
         ? `Nueva reserva (pendiente de seña): ${who} · ${dayLabel} ${time} hs`
         : `Nueva reserva (pendiente de seña): ${who} · ${time} hs · ${serviceName}`;
+      browserTitle = "Reserva pendiente";
+      historyType = "pending_payment";
     } else {
       message = dayLabel
         ? `Nuevo turno: ${who} · ${dayLabel} ${time} hs`
         : `Nuevo turno: ${who} · ${time} hs · ${serviceName}`;
+      historyType = "created";
     }
+
+    const tenantId = tenantIdRef.current;
+    if (tenantId) {
+      setNotifyHistory(
+        appendNotifyHistory(tenantId, {
+          id: `${row.id}-${historyType}-${Date.now()}`,
+          type: historyType,
+          appointmentId: row.id,
+          title: browserTitle,
+          message,
+        })
+      );
+    }
+
+    if (!prefs.toasts && !prefs.sound && !prefs.browser) return;
 
     if (prefs.toasts) toastRef.current.info(message, 7000);
     if (prefs.sound) {
@@ -283,6 +335,26 @@ export function DashboardPage() {
     servicesRef.current = services;
   }, [services]);
 
+  useEffect(() => {
+    appointmentsRef.current = appointments;
+  }, [appointments]);
+
+  useEffect(() => {
+    tenantIdRef.current = tenant?.id || null;
+    if (!tenant?.id) {
+      setNotifyHistory([]);
+      return;
+    }
+    const loaded = loadNotifyHistory(tenant.id);
+    if (notifyPanelOpen) {
+      setNotifyHistory(markAllNotifyHistoryRead(tenant.id));
+    } else {
+      setNotifyHistory(loaded);
+    }
+    // Solo al cambiar de tenant; el panel se marca leído al abrir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant?.id]);
+
   // Mantener el detalle sincronizado (o cerrarlo si el turno ya no está).
   useEffect(() => {
     if (!detailApp?.id) return;
@@ -290,6 +362,64 @@ export function DashboardPage() {
     if (!fresh) setDetailApp(null);
     else if (fresh !== detailApp) setDetailApp(fresh);
   }, [appointments, detailApp]);
+
+  const notifyUnread = useMemo(() => unreadNotifyCount(notifyHistory), [notifyHistory]);
+
+  const closeNotifyPanel = useCallback(() => {
+    setNotifyPanel(false);
+  }, [setNotifyPanel]);
+
+  const toggleNotifyPanel = useCallback(() => {
+    setNotifyPanelOpen((prev) => {
+      const next = !prev;
+      saveNotifyPanelOpen(next);
+      if (next) {
+        setPendingTransfersOpen(false);
+        setNotifyMenuOpen(false);
+        setMobileMenuOpen(false);
+        const tenantId = tenantIdRef.current;
+        if (tenantId) setNotifyHistory(markAllNotifyHistoryRead(tenantId));
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!notifyPanelOpen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") closeNotifyPanel();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [notifyPanelOpen, closeNotifyPanel]);
+
+  const handleSelectNotifyItem = useCallback((item) => {
+    const app =
+      (item?.appointmentId &&
+        appointmentsRef.current.find((a) => a.id === item.appointmentId)) ||
+      null;
+    if (app) {
+      if (app.date) setSelectedDate(app.date);
+      setDetailApp(app);
+    } else {
+      toastRef.current.info(
+        "Ese turno no está en la agenda cargada. Cambiá de día o actualizá."
+      );
+    }
+    setNotifyPanel(false);
+  }, [setNotifyPanel]);
+
+  const handleMarkAllNotifyRead = useCallback(() => {
+    const tenantId = tenantIdRef.current;
+    if (!tenantId) return;
+    setNotifyHistory(markAllNotifyHistoryRead(tenantId));
+  }, []);
+
+  const handleClearNotifyHistory = useCallback(() => {
+    const tenantId = tenantIdRef.current;
+    if (!tenantId) return;
+    setNotifyHistory(clearNotifyHistory(tenantId));
+  }, []);
 
   function changeViewMode(id) {
     setViewMode(id);
@@ -925,12 +1055,30 @@ export function DashboardPage() {
                 setPendingTransfersOpen((o) => !o);
                 setNotifyMenuOpen(false);
                 setMobileMenuOpen(false);
+                setNotifyPanel(false);
               }}
               onClose={() => setPendingTransfersOpen(false)}
               onSelect={handleSelectPendingTransfer}
               onConfirm={handleConfirmPendingTransfer}
               markingPaidId={markingPaidId}
             />
+
+            <button
+              type="button"
+              onClick={toggleNotifyPanel}
+              className={`relative ${headerBtn}`}
+              aria-expanded={notifyPanelOpen}
+              aria-controls="notify-history-panel"
+              title="Historial de notificaciones"
+            >
+              <Bell className="h-4 w-4 text-accent-text" aria-hidden />
+              <span className="hidden lg:inline">Historial</span>
+              {notifyUnread > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums text-accent-fg shadow-sm">
+                  {notifyUnread > 99 ? "99+" : notifyUnread}
+                </span>
+              )}
+            </button>
 
             {/* Acciones secundarias: menú en móvil */}
             <div className="relative md:hidden" ref={mobileMenuRef}>
@@ -1124,6 +1272,7 @@ export function DashboardPage() {
                   onClick={() => {
                     setNotifyMenuOpen((o) => !o);
                     setPendingTransfersOpen(false);
+                    setNotifyPanel(false);
                   }}
                   className={headerBtn}
                   aria-expanded={notifyMenuOpen}
@@ -1502,6 +1651,15 @@ export function DashboardPage() {
         defaultTime={modal.time || "10:00"}
         onClose={handleCloseBookingModal}
         onSave={handleSaveManual}
+      />
+
+      <NotificationHistoryPanel
+        open={notifyPanelOpen}
+        items={notifyHistory}
+        onClose={closeNotifyPanel}
+        onSelect={handleSelectNotifyItem}
+        onMarkAllRead={handleMarkAllNotifyRead}
+        onClear={handleClearNotifyHistory}
       />
 
       <AppointmentDetailModal

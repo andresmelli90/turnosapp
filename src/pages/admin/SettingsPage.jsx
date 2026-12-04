@@ -1054,7 +1054,7 @@ export function SettingsPage() {
                   placeholder="dueño@comercio.com"
                 />
                 <p className="mt-1 text-[11px] text-muted">
-                  Recibís copia (BCC) de confirmaciones y recordatorios enviados a clientes.
+                  Recibís copia de confirmaciones/recordatorios y aviso cuando un cliente cancela o reprograma.
                 </p>
               </div>
 

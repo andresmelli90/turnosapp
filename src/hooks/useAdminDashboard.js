@@ -289,6 +289,38 @@ export function useAdminDashboard(
             }
           }
 
+          if (
+            payload.eventType === "UPDATE" &&
+            row &&
+            row.status === "cancelled" &&
+            old?.status &&
+            old.status !== "cancelled"
+          ) {
+            if (ignoreRealtimeIdsRef.current.has(id)) {
+              ignoreRealtimeIdsRef.current.delete(id);
+            } else {
+              onRealtimeRef.current?.({ type: "cancelled", appointment: row });
+            }
+          }
+
+          if (
+            payload.eventType === "UPDATE" &&
+            row &&
+            row.status !== "cancelled" &&
+            old?.status &&
+            old.status !== "cancelled" &&
+            (old.date !== row.date ||
+              String(old.start_time || "").slice(0, 5) !==
+                String(row.start_time || "").slice(0, 5) ||
+              old.station_id !== row.station_id)
+          ) {
+            if (ignoreRealtimeIdsRef.current.has(id)) {
+              ignoreRealtimeIdsRef.current.delete(id);
+            } else {
+              onRealtimeRef.current?.({ type: "rescheduled", appointment: row });
+            }
+          }
+
           const affectsPendingTransfers =
             payload.eventType === "DELETE" ||
             row?.deposit_method === "alias" ||
@@ -374,11 +406,15 @@ export function useAdminDashboard(
   }
 
   async function cancelAppointment(appointmentId) {
+    ignoreRealtimeIdsRef.current.add(appointmentId);
     const { error: cancelErr } = await supabase
       .from("appointments")
       .update({ status: "cancelled" })
       .eq("id", appointmentId);
-    if (cancelErr) throw new Error("No se pudo cancelar el turno.");
+    if (cancelErr) {
+      ignoreRealtimeIdsRef.current.delete(appointmentId);
+      throw new Error("No se pudo cancelar el turno.");
+    }
     setAppointments((prev) => prev.filter((a) => a.id !== appointmentId));
     setPendingTransferConfirmations((prev) => prev.filter((a) => a.id !== appointmentId));
   }
@@ -390,6 +426,7 @@ export function useAdminDashboard(
     if (toCancel.length === 0) return [];
 
     const ids = toCancel.map((a) => a.id);
+    ids.forEach((id) => ignoreRealtimeIdsRef.current.add(id));
     const { error: cancelErr } = await supabase
       .from("appointments")
       .update({ status: "cancelled" })
@@ -397,7 +434,10 @@ export function useAdminDashboard(
       .eq("date", date)
       .neq("status", "cancelled")
       .in("id", ids);
-    if (cancelErr) throw new Error("No se pudieron cancelar los turnos del día.");
+    if (cancelErr) {
+      ids.forEach((id) => ignoreRealtimeIdsRef.current.delete(id));
+      throw new Error("No se pudieron cancelar los turnos del día.");
+    }
 
     setAppointments((prev) => prev.filter((a) => a.date !== date));
     setPendingTransferConfirmations((prev) => prev.filter((a) => a.date !== date));
@@ -479,6 +519,7 @@ export function useAdminDashboard(
     if (!tenant?.id) throw new Error("No se encontró el comercio activo.");
     if (!appointmentId) throw new Error("Falta el turno a reprogramar.");
 
+    ignoreRealtimeIdsRef.current.add(appointmentId);
     const { data, error: rpcErr } = await supabase.rpc("reschedule_appointment", {
       p_appointment_id: appointmentId,
       p_station_id: station_id,
@@ -487,6 +528,7 @@ export function useAdminDashboard(
     });
 
     if (rpcErr) {
+      ignoreRealtimeIdsRef.current.delete(appointmentId);
       throw mapRpcError(rpcErr, "No se pudo reprogramar el turno.");
     }
 

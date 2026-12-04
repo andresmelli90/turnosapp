@@ -327,7 +327,7 @@ export function ManageBookingPage() {
       setError(key ? RESCHEDULE_ERRORS[key] : "No se pudo reprogramar el turno.");
       return;
     }
-    if (data?.id && (data.client_email || booking.client_email)) {
+    if (data?.id) {
       supabase.functions
         .invoke("send-appointment-email", {
           body: { appointmentId: data.id, type: "reschedule" },

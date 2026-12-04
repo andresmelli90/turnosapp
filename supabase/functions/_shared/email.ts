@@ -6,7 +6,7 @@ export type AppointmentEmailPayload = {
   businessPhone?: string | null;
   notifyEmail?: string | null;
   clientName: string;
-  clientEmail: string;
+  clientEmail?: string | null;
   serviceName: string;
   stationName?: string | null;
   date: string;
@@ -29,36 +29,65 @@ function formatDateEs(isoDate: string) {
   });
 }
 
-function subjectFor(p: AppointmentEmailPayload) {
+function subjectFor(p: AppointmentEmailPayload, businessOnly: boolean) {
+  if (businessOnly) {
+    if (p.type === "cancellation") {
+      return `Cliente canceló un turno · ${p.businessName}`;
+    }
+    if (p.type === "reschedule") {
+      return `Cliente reprogramó un turno · ${p.businessName}`;
+    }
+  }
   if (p.type === "reminder") return `Recordatorio de turno · ${p.businessName}`;
   if (p.type === "cancellation") return `Turno cancelado · ${p.businessName}`;
   if (p.type === "reschedule") return `Turno reprogramado · ${p.businessName}`;
   return `Turno confirmado · ${p.businessName}`;
 }
 
-function htmlFor(p: AppointmentEmailPayload) {
+function htmlFor(p: AppointmentEmailPayload, businessOnly: boolean) {
   const start = String(p.startTime).slice(0, 5);
   const end = String(p.endTime).slice(0, 5);
   const day = formatDateEs(p.date);
-  const title =
-    p.type === "reminder"
-      ? "Te recordamos tu turno"
-      : p.type === "cancellation"
-        ? "Tu turno fue cancelado"
-        : p.type === "reschedule"
-          ? "Tu turno fue reprogramado"
-          : "¡Turno confirmado!";
-  const intro =
-    p.type === "reschedule"
-      ? `Hola ${escapeHtml(p.clientName)}, te confirmamos el nuevo horario de tu turno:`
-      : `Hola ${escapeHtml(p.clientName)},`;
+  const client = escapeHtml(p.clientName || "Cliente");
+
+  let title: string;
+  let intro: string;
+  if (businessOnly) {
+    if (p.type === "cancellation") {
+      title = "Un cliente canceló su turno";
+      intro = `${client} canceló el siguiente turno:`;
+    } else if (p.type === "reschedule") {
+      title = "Un cliente reprogramó su turno";
+      intro = `${client} quedó con este nuevo horario:`;
+    } else {
+      title = "Aviso de turno";
+      intro = `Actualización del turno de ${client}:`;
+    }
+  } else {
+    title =
+      p.type === "reminder"
+        ? "Te recordamos tu turno"
+        : p.type === "cancellation"
+          ? "Tu turno fue cancelado"
+          : p.type === "reschedule"
+            ? "Tu turno fue reprogramado"
+            : "¡Turno confirmado!";
+    intro =
+      p.type === "reschedule"
+        ? `Hola ${client}, te confirmamos el nuevo horario de tu turno:`
+        : `Hola ${client},`;
+  }
 
   return `
   <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;color:#18181b;line-height:1.5">
     <h1 style="font-size:20px;margin:0 0 12px">${title}</h1>
     <p style="margin:0 0 16px;color:#52525b">${intro}</p>
     <table style="width:100%;border-collapse:collapse;background:#fafafa;border:1px solid #e4e4e7;border-radius:12px">
-      <tr><td style="padding:10px 14px;color:#71717a">Local</td><td style="padding:10px 14px;font-weight:600;text-align:right">${escapeHtml(p.businessName)}</td></tr>
+      ${
+        businessOnly
+          ? `<tr><td style="padding:10px 14px;color:#71717a">Cliente</td><td style="padding:10px 14px;font-weight:600;text-align:right">${client}</td></tr>`
+          : `<tr><td style="padding:10px 14px;color:#71717a">Local</td><td style="padding:10px 14px;font-weight:600;text-align:right">${escapeHtml(p.businessName)}</td></tr>`
+      }
       <tr><td style="padding:10px 14px;color:#71717a">Servicio</td><td style="padding:10px 14px;font-weight:600;text-align:right">${escapeHtml(p.serviceName)}</td></tr>
       <tr><td style="padding:10px 14px;color:#71717a">Día</td><td style="padding:10px 14px;font-weight:600;text-align:right">${escapeHtml(day)}</td></tr>
       <tr><td style="padding:10px 14px;color:#71717a">Horario</td><td style="padding:10px 14px;font-weight:600;text-align:right">${start} – ${end} hs</td></tr>
@@ -71,12 +100,12 @@ function htmlFor(p: AppointmentEmailPayload) {
         : ""
     }
     ${
-      p.cancelUrl && p.type !== "cancellation"
+      !businessOnly && p.cancelUrl && p.type !== "cancellation"
         ? `<p style="margin:20px 0 8px"><a href="${escapeHtml(p.cancelUrl)}" style="display:inline-block;background:#fbbf24;color:#18181b;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:10px">Gestionar reserva</a></p>
            <p style="font-size:12px;color:#71717a;margin:0">Podés cancelar o volver a reprogramar online hasta 2 horas antes.</p>`
         : ""
     }
-    ${p.businessPhone ? `<p style="margin:16px 0 0;font-size:13px;color:#71717a">Consultas: ${escapeHtml(p.businessPhone)}</p>` : ""}
+    ${!businessOnly && p.businessPhone ? `<p style="margin:16px 0 0;font-size:13px;color:#71717a">Consultas: ${escapeHtml(p.businessPhone)}</p>` : ""}
   </div>`;
 }
 
@@ -93,17 +122,27 @@ export async function sendWithResend(p: AppointmentEmailPayload) {
   const from = Deno.env.get("EMAIL_FROM") || "Turnero <onboarding@resend.dev>";
   if (!apiKey) throw new Error("missing_resend_api_key");
 
-  const to = [p.clientEmail];
+  const clientEmail = String(p.clientEmail || "").trim();
+  const notifyEmail = String(p.notifyEmail || "").trim();
+  const hasClient = Boolean(clientEmail);
+  const hasNotify = Boolean(notifyEmail) && notifyEmail !== clientEmail;
+
+  if (!hasClient && !hasNotify) {
+    throw new Error("missing_email_recipients");
+  }
+
+  // Sin email del cliente: avisamos solo al comercio (cancel/reprogramar).
+  const businessOnly = !hasClient && hasNotify;
+  const to = businessOnly ? [notifyEmail] : [clientEmail];
   const payload: Record<string, unknown> = {
     from,
     to,
-    subject: subjectFor(p),
-    html: htmlFor(p),
+    subject: subjectFor(p, businessOnly),
+    html: htmlFor(p, businessOnly),
   };
 
-  // Copia al comercio si configuró notify_email
-  if (p.notifyEmail && p.notifyEmail !== p.clientEmail) {
-    payload.bcc = [p.notifyEmail];
+  if (!businessOnly && hasNotify) {
+    payload.bcc = [notifyEmail];
   }
 
   const res = await fetch("https://api.resend.com/emails", {
@@ -142,7 +181,19 @@ export async function buildPayloadFromAppointment(
     .single();
 
   if (error || !data) return null;
-  if (!data.client_email) return null;
+
+  const clientEmail = data.client_email || null;
+  const notifyEmail = data.tenants?.notify_email || null;
+  // Confirmación / recordatorio requieren email del cliente.
+  // Cancelación / reprogramación también avisan al comercio si hay notify_email.
+  if (!clientEmail) {
+    if (
+      (type !== "cancellation" && type !== "reschedule") ||
+      !notifyEmail
+    ) {
+      return null;
+    }
+  }
 
   const base = appUrl.replace(/\/$/, "");
   const cancelUrl = data.booking_code
@@ -162,9 +213,9 @@ export async function buildPayloadFromAppointment(
       type,
       businessName: data.tenants?.business_name ?? "Comercio",
       businessPhone: data.tenants?.phone,
-      notifyEmail: data.tenants?.notify_email,
+      notifyEmail,
       clientName: data.client_name,
-      clientEmail: data.client_email,
+      clientEmail,
       serviceName: data.services?.name ?? "Servicio",
       stationName: data.stations?.name,
       date: data.date,
