@@ -46,7 +46,7 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 p-4 backdrop-blur-[2px] sm:items-center"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
       onMouseDown={(e) => e.target === e.currentTarget && onCancel?.()}
     >
       <div
@@ -54,22 +54,24 @@ export function ConfirmDialog({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-title"
-        className="pop-in w-full max-w-sm space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl"
+        className="pop-in flex max-h-[min(92dvh,100%)] w-full max-w-sm flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl sm:rounded-2xl"
       >
-        <div className="space-y-1.5">
-          <h2 id="confirm-title" className="text-base font-semibold text-fg">
-            {title}
-          </h2>
-          {description && <p className="text-sm text-muted">{description}</p>}
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-5 pb-3">
+          <div className="space-y-1.5">
+            <h2 id="confirm-title" className="text-base font-semibold text-fg">
+              {title}
+            </h2>
+            {description && <p className="text-sm text-muted">{description}</p>}
+          </div>
+          {children}
         </div>
-        {children}
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-col-reverse gap-2 border-t border-line p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
           <button
             ref={cancelRef}
             type="button"
             onClick={onCancel}
             disabled={loading}
-            className="rounded-xl border border-line px-4 py-2 text-sm font-medium text-fg transition hover:bg-surface-2 disabled:opacity-50"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-fg transition hover:bg-surface-2 disabled:opacity-50 sm:w-auto"
           >
             {cancelLabel}
           </button>
@@ -77,7 +79,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={loading}
-            className={`rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-50 ${
+            className={`inline-flex min-h-11 w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 sm:w-auto ${
               danger
                 ? "bg-bad text-white hover:opacity-90"
                 : "bg-accent text-accent-fg hover:opacity-90"

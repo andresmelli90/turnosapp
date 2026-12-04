@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/cors.ts";
+import { getTenantMpToken } from "../_shared/mp.ts";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -8,11 +9,10 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json(req, { error: "Método no permitido." }, 405);
 
   try {
-    const mpAccessToken = Deno.env.get("MP_ACCESS_TOKEN");
     const appUrl = Deno.env.get("APP_URL");
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-    if (!mpAccessToken || !appUrl || !supabaseUrl || !serviceRoleKey) {
+    if (!appUrl || !supabaseUrl || !serviceRoleKey) {
       throw new Error("Faltan variables de entorno en la Edge Function.");
     }
 
@@ -24,13 +24,14 @@ Deno.serve(async (req) => {
     const admin = createClient(supabaseUrl, serviceRoleKey);
     const { data: appt, error } = await admin
       .from("appointments")
-      .select("id, status, payment_status, deposit_amount, expires_at, date, start_time, mp_preference_id, mp_init_point, services(name), tenants(business_name, slug)")
+      .select(
+        "id, tenant_id, status, payment_status, deposit_amount, expires_at, date, start_time, mp_preference_id, mp_init_point, services(name), tenants(business_name, slug, mp_connected_at)",
+      )
       .eq("id", appointmentId)
       .single();
 
     if (error || !appt) return json(req, { error: "Turno no encontrado." }, 404);
 
-    // Solo se cobra un turno con seña pendiente y reserva vigente.
     if (appt.status !== "pending_payment" || appt.payment_status !== "pending") {
       return json(req, { error: "Este turno no tiene una seña pendiente de pago." }, 409);
     }
@@ -39,9 +40,39 @@ Deno.serve(async (req) => {
       return json(req, { error: "La reserva venció. Elegí un horario nuevamente." }, 410);
     }
 
-    // Idempotencia: si ya hay link de pago vigente, se reutiliza (evita preferencias duplicadas por doble click).
     if (appt.mp_preference_id && appt.mp_init_point) {
-      return json(req, { preferenceId: appt.mp_preference_id, initPoint: appt.mp_init_point, reused: true });
+      return json(req, {
+        preferenceId: appt.mp_preference_id,
+        initPoint: appt.mp_init_point,
+        reused: true,
+      });
+    }
+
+    if (!appt.tenants?.mp_connected_at) {
+      return json(
+        req,
+        {
+          error:
+            "Este comercio todavía no conectó Mercado Pago. No se puede cobrar la seña.",
+        },
+        503,
+      );
+    }
+
+    let mpAccessToken: string;
+    try {
+      mpAccessToken = await getTenantMpToken(admin, appt.tenant_id);
+    } catch (tokenErr) {
+      return json(
+        req,
+        {
+          error:
+            tokenErr instanceof Error
+              ? tokenErr.message
+              : "Mercado Pago no está disponible para este comercio.",
+        },
+        503,
+      );
     }
 
     const unitPrice = Number(appt.deposit_amount ?? 0);
@@ -49,7 +80,6 @@ Deno.serve(async (req) => {
 
     const serviceName = appt.services?.name ?? "Turno";
     const businessName = appt.tenants?.business_name ?? "Comercio";
-    // Página dedicada /pago (tema claro fijo); no volver al slug de reserva
     const payBase = `${appUrl.replace(/\/$/, "")}/pago`;
 
     const mpRes = await fetch("https://api.mercadopago.com/checkout/preferences", {
@@ -60,23 +90,24 @@ Deno.serve(async (req) => {
         "X-Idempotency-Key": appt.id,
       },
       body: JSON.stringify({
-        items: [{
-          id: appt.id,
-          title: `Seña - ${serviceName} (${businessName})`.slice(0, 250),
-          description: `Turno ${appt.date} ${String(appt.start_time).slice(0, 5)}`,
-          quantity: 1,
-          currency_id: "ARS",
-          unit_price: unitPrice,
-        }],
+        items: [
+          {
+            id: appt.id,
+            title: `Seña - ${serviceName} (${businessName})`.slice(0, 250),
+            description: `Turno ${appt.date} ${String(appt.start_time).slice(0, 5)}`,
+            quantity: 1,
+            currency_id: "ARS",
+            unit_price: unitPrice,
+          },
+        ],
         external_reference: appt.id,
-        notification_url: `${supabaseUrl}/functions/v1/mp-webhook`,
+        notification_url: `${supabaseUrl}/functions/v1/mp-webhook?appointmentId=${appt.id}`,
         back_urls: {
           success: `${payBase}?payment=success&appointmentId=${appt.id}`,
           pending: `${payBase}?payment=pending&appointmentId=${appt.id}`,
           failure: `${payBase}?payment=failure&appointmentId=${appt.id}`,
         },
         auto_return: "approved",
-        // El checkout de MP caduca junto con la reserva: no se puede pagar un turno ya liberado.
         ...(appt.expires_at
           ? { expires: true, expiration_date_to: new Date(appt.expires_at).toISOString() }
           : {}),

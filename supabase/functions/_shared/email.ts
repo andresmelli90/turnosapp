@@ -1,7 +1,7 @@
 /** Helpers de email con Resend para turnos. */
 
 export type AppointmentEmailPayload = {
-  type: "confirmation" | "reminder" | "cancellation";
+  type: "confirmation" | "reminder" | "cancellation" | "reschedule";
   businessName: string;
   businessPhone?: string | null;
   notifyEmail?: string | null;
@@ -32,6 +32,7 @@ function formatDateEs(isoDate: string) {
 function subjectFor(p: AppointmentEmailPayload) {
   if (p.type === "reminder") return `Recordatorio de turno · ${p.businessName}`;
   if (p.type === "cancellation") return `Turno cancelado · ${p.businessName}`;
+  if (p.type === "reschedule") return `Turno reprogramado · ${p.businessName}`;
   return `Turno confirmado · ${p.businessName}`;
 }
 
@@ -44,12 +45,18 @@ function htmlFor(p: AppointmentEmailPayload) {
       ? "Te recordamos tu turno"
       : p.type === "cancellation"
         ? "Tu turno fue cancelado"
-        : "¡Turno confirmado!";
+        : p.type === "reschedule"
+          ? "Tu turno fue reprogramado"
+          : "¡Turno confirmado!";
+  const intro =
+    p.type === "reschedule"
+      ? `Hola ${escapeHtml(p.clientName)}, te confirmamos el nuevo horario de tu turno:`
+      : `Hola ${escapeHtml(p.clientName)},`;
 
   return `
   <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;color:#18181b;line-height:1.5">
     <h1 style="font-size:20px;margin:0 0 12px">${title}</h1>
-    <p style="margin:0 0 16px;color:#52525b">Hola ${escapeHtml(p.clientName)},</p>
+    <p style="margin:0 0 16px;color:#52525b">${intro}</p>
     <table style="width:100%;border-collapse:collapse;background:#fafafa;border:1px solid #e4e4e7;border-radius:12px">
       <tr><td style="padding:10px 14px;color:#71717a">Local</td><td style="padding:10px 14px;font-weight:600;text-align:right">${escapeHtml(p.businessName)}</td></tr>
       <tr><td style="padding:10px 14px;color:#71717a">Servicio</td><td style="padding:10px 14px;font-weight:600;text-align:right">${escapeHtml(p.serviceName)}</td></tr>
@@ -65,8 +72,8 @@ function htmlFor(p: AppointmentEmailPayload) {
     }
     ${
       p.cancelUrl && p.type !== "cancellation"
-        ? `<p style="margin:20px 0 8px"><a href="${escapeHtml(p.cancelUrl)}" style="display:inline-block;background:#fbbf24;color:#18181b;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:10px">Cancelar turno</a></p>
-           <p style="font-size:12px;color:#71717a;margin:0">Podés cancelar online hasta 2 horas antes.</p>`
+        ? `<p style="margin:20px 0 8px"><a href="${escapeHtml(p.cancelUrl)}" style="display:inline-block;background:#fbbf24;color:#18181b;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:10px">Gestionar reserva</a></p>
+           <p style="font-size:12px;color:#71717a;margin:0">Podés cancelar o volver a reprogramar online hasta 2 horas antes.</p>`
         : ""
     }
     ${p.businessPhone ? `<p style="margin:16px 0 0;font-size:13px;color:#71717a">Consultas: ${escapeHtml(p.businessPhone)}</p>` : ""}
@@ -126,7 +133,7 @@ export async function buildPayloadFromAppointment(
   const { data, error } = await admin
     .from("appointments")
     .select(
-      `id, client_name, client_email, date, start_time, end_time, cancel_token, deposit_amount, status,
+      `id, client_name, client_email, date, start_time, end_time, cancel_token, booking_code, deposit_amount, status,
        email_confirmation_sent_at, email_reminder_sent_at,
        services(name), stations(name),
        tenants(business_name, phone, notify_email, timezone)`,
@@ -137,9 +144,12 @@ export async function buildPayloadFromAppointment(
   if (error || !data) return null;
   if (!data.client_email) return null;
 
-  const cancelUrl = data.cancel_token
-    ? `${appUrl.replace(/\/$/, "")}/cancel/${data.cancel_token}`
-    : null;
+  const base = appUrl.replace(/\/$/, "");
+  const cancelUrl = data.booking_code
+    ? `${base}/gestionar/${String(data.booking_code).toUpperCase()}`
+    : data.cancel_token
+      ? `${base}/cancel/${data.cancel_token}`
+      : null;
 
   const reason =
     type === "cancellation" && options?.reason

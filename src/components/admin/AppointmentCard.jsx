@@ -58,6 +58,10 @@ function AppointmentCardInner({
   const showService = Boolean(app.services?.name);
   const isPaid = badge.key === "paid";
   const hasDeposit = badge.key !== "none";
+  const markPaidLabel =
+    badge.key === "transfer_reported" || app.deposit_method === "alias"
+      ? "Confirmar transferencia"
+      : "Marcar paga";
 
   return (
     <article
@@ -223,11 +227,11 @@ function AppointmentCardInner({
               type="button"
               disabled={markingPaid}
               onClick={onMarkPaid}
-              title="Marcar la seña como paga"
+              title={markPaidLabel}
               className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-ok/25 bg-ok-soft px-2.5 py-2 text-[11px] font-bold text-ok transition-all hover:border-ok/50 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ok/40 disabled:cursor-wait disabled:opacity-50"
             >
               <Check className="h-3.5 w-3.5" aria-hidden />
-              <span>{markingPaid ? "Guardando..." : "Marcar paga"}</span>
+              <span>{markingPaid ? "Guardando..." : markPaidLabel}</span>
             </button>
           )}
 
@@ -236,7 +240,7 @@ function AppointmentCardInner({
             onClick={onCancel}
             aria-label={`Cancelar turno de ${app.client_name}`}
             title="Cancelar turno"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-line bg-bg/70 text-muted transition-all hover:border-bad/40 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/40"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-bg/70 text-muted transition-all hover:border-bad/40 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/40"
           >
             <Trash2 className="h-4 w-4" aria-hidden />
           </button>

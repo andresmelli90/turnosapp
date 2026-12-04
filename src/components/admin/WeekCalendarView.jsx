@@ -13,11 +13,15 @@ import {
   layoutTimedEvents,
   overlapStyle,
 } from "../../utils/calendarLayout";
+import {
+  appointmentEventTitle,
+  CalendarEventContent,
+} from "./CalendarEventContent";
 
 const ROW_H = 36;
 const SLOT_MIN = 30;
 const TIME_W = 52; // px — ancho del eje horario
-const DAY_MIN_W = 72; // px mínimo por día (móvil: scroll horizontal)
+const DAY_MIN_W = 64; // px mínimo por día (móvil: scroll horizontal)
 
 const STATION_COLORS = [
   "bg-accent-soft border-accent/40 text-fg",
@@ -58,11 +62,13 @@ export function WeekCalendarView({
   stations,
   schedules,
   loading,
+  calendarPrefs = null,
   onSelectDate,
   onShiftWeek,
   onSlotClick,
   onAppointmentClick,
 }) {
+  const useStationColors = calendarPrefs?.useStationColors !== false;
   const weekDays = useMemo(() => getWeekDays(selectedDate), [selectedDate]);
   const { startMin, endMin } = useMemo(() => scheduleBounds(schedules), [schedules]);
   const slots = useMemo(() => {
@@ -172,7 +178,7 @@ export function WeekCalendarView({
               <div className="grid" style={{ gridTemplateColumns: gridCols }}>
                 {/* Eje horario sticky */}
                 <div
-                  className="sticky left-0 z-10 border-r border-line bg-surface"
+                  className="sticky left-0 z-20 border-r border-line bg-surface"
                   style={{ height: totalH, width: TIME_W }}
                 >
                   {slots.map((m) => {
@@ -230,6 +236,7 @@ export function WeekCalendarView({
                         const top =
                           ((timeToMinutes(app.start_time) - startMin) / SLOT_MIN) * ROW_H;
                         const height = eventBlockHeight(app, startMin, ROW_H, SLOT_MIN);
+                        const blockH = Math.min(height, totalH - top - 2);
                         const color =
                           stationColor.get(app.station_id) || STATION_COLORS[0];
                         const stationName =
@@ -244,18 +251,34 @@ export function WeekCalendarView({
                               e.stopPropagation();
                               onAppointmentClick?.(app);
                             }}
-                            className={`absolute z-10 overflow-hidden rounded-md border px-1 py-0.5 text-left shadow-sm transition hover:brightness-95 ${color}`}
+                            className={`absolute z-[1] overflow-hidden rounded-md border px-1 py-0.5 text-left shadow-sm transition hover:brightness-95 ${
+                              useStationColors ? color : ""
+                            }`}
                             style={{
                               top: Math.max(0, top + 1),
-                              height: Math.min(height, totalH - top - 2),
+                              height: blockH,
                               ...side,
+                              ...(useStationColors
+                                ? {}
+                                : {
+                                    background:
+                                      calendarPrefs?.eventBgColor || "#fef3c7",
+                                    color:
+                                      calendarPrefs?.eventTextColor || "#18181b",
+                                    borderColor:
+                                      calendarPrefs?.eventBorderColor || "#fbbf24",
+                                  }),
                             }}
-                            title={`${app.client_name} · ${String(app.start_time).slice(0, 5)}–${String(app.end_time).slice(0, 5)} · ${stationName}`}
+                            title={`${appointmentEventTitle(app, calendarPrefs)}${
+                              stationName ? ` · ${stationName}` : ""
+                            }`}
                           >
-                            <p className="truncate text-[10px] font-bold leading-tight">
-                              {String(app.start_time).slice(0, 5)} {app.client_name}
-                              {app.services?.name ? ` - ${app.services.name}` : ""}
-                            </p>
+                            <CalendarEventContent
+                              appointment={app}
+                              prefs={calendarPrefs}
+                              height={blockH}
+                              mutedSecondary={useStationColors}
+                            />
                           </button>
                         );
                       })}

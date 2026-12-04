@@ -3,7 +3,7 @@
  *
  * Body: {
  *   appointmentId: string,
- *   type?: "confirmation" | "reminder" | "cancellation",
+ *   type?: "confirmation" | "reminder" | "cancellation" | "reschedule",
  *   reason?: string
  * }
  *
@@ -13,9 +13,12 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, json } from "../_shared/cors.ts";
 import { buildPayloadFromAppointment, sendWithResend } from "../_shared/email.ts";
 
-function parseType(raw: unknown): "confirmation" | "reminder" | "cancellation" {
+function parseType(
+  raw: unknown,
+): "confirmation" | "reminder" | "cancellation" | "reschedule" {
   if (raw === "cancellation") return "cancellation";
   if (raw === "reminder") return "reminder";
+  if (raw === "reschedule") return "reschedule";
   return "confirmation";
 }
 

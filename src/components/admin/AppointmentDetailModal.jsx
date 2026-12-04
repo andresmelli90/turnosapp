@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  CalendarClock,
   Check,
+  ClipboardCopy,
   Clock3,
   Mail,
   MessageCircle,
@@ -15,7 +17,9 @@ import {
 } from "lucide-react";
 import { formatLongDate } from "../../lib/dates";
 import { whatsappUrl } from "../../lib/format";
-import { getDepositBadge } from "./depositBadge";
+import { formatBookingCode, manageBookingUrl } from "../../lib/bookingCode";
+import { formatCustomFieldValue } from "../booking/CustomFieldsInputs";
+import { getAppointmentStatusIcon, getDepositBadge } from "./depositBadge";
 
 /**
  * Modal para gestionar un turno desde vistas calendario (día / semana).
@@ -25,6 +29,7 @@ export function AppointmentDetailModal({
   open,
   app,
   stationName,
+  clientFields = [],
   markingPaid,
   emailSending,
   onClose,
@@ -32,11 +37,13 @@ export function AppointmentDetailModal({
   onEmailRemind,
   onMarkPaid,
   onMarkRefund,
+  onReschedule,
   onCancel,
 }) {
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const [copiedCode, setCopiedCode] = useState(false);
 
   // Solo enfocar al abrir; no en cada re-render (p.ej. al tipear Motivo en ConfirmDialog encima).
   useEffect(() => {
@@ -50,6 +57,28 @@ export function AppointmentDetailModal({
   if (!open || !app) return null;
 
   const badge = getDepositBadge(app);
+  const bookingCode = app.booking_code ? formatBookingCode(app.booking_code) : null;
+  const manageUrl = app.booking_code
+    ? manageBookingUrl(app.booking_code)
+    : app.cancel_token
+      ? `${window.location.origin}/cancel/${app.cancel_token}`
+      : null;
+
+  async function copyManageInfo() {
+    const text = bookingCode
+      ? `Código ${bookingCode}${manageUrl ? `\n${manageUrl}` : ""}`
+      : manageUrl;
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      /* ignore */
+    }
+  }
+  const statusIcon = getAppointmentStatusIcon(app);
+  const StatusIcon = statusIcon.Icon;
   const hasPhone =
     Boolean(app.client_phone) && app.client_phone !== "Sin teléfono";
   const canRemind = hasPhone && Boolean(whatsappUrl(app.client_phone, "x"));
@@ -58,6 +87,10 @@ export function AppointmentDetailModal({
   const needsRefund = badge.key === "refund";
   const isPaid = badge.key === "paid";
   const hasDeposit = badge.key !== "none";
+  const markPaidLabel =
+    badge.key === "transfer_reported" || app.deposit_method === "alias"
+      ? "Confirmar transferencia"
+      : "Marcar paga";
   const start = String(app.start_time).slice(0, 5);
   const end = String(app.end_time).slice(0, 5);
 
@@ -70,20 +103,27 @@ export function AppointmentDetailModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="appt-detail-title"
-        className="pop-in flex w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl sm:rounded-3xl"
+        className="pop-in flex max-h-[min(92dvh,100%)] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-line bg-surface shadow-2xl sm:rounded-3xl"
       >
-        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
               Detalle del turno
             </p>
             <h2
               id="appt-detail-title"
-              className="mt-0.5 truncate text-base font-extrabold text-fg"
+              className="mt-0.5 flex items-center gap-2 truncate text-base font-extrabold text-fg"
             >
-              {app.client_name}
+              <StatusIcon
+                className={`h-5 w-5 shrink-0 ${statusIcon.cls}`}
+                aria-label={statusIcon.label}
+              />
+              <span className="min-w-0 truncate">{app.client_name}</span>
             </h2>
             <p className="mt-1 text-xs text-muted">{formatLongDate(app.date)}</p>
+            <p className={`mt-1 text-xs font-semibold ${statusIcon.cls}`}>
+              {statusIcon.label}
+            </p>
           </div>
           <button
             ref={closeRef}
@@ -96,7 +136,7 @@ export function AppointmentDetailModal({
           </button>
         </header>
 
-        <div className="space-y-4 px-5 py-5">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-5">
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-2xl border border-line bg-bg/60 px-3 py-3">
               <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
@@ -117,6 +157,27 @@ export function AppointmentDetailModal({
               </p>
             </div>
           </div>
+
+          {(bookingCode || manageUrl) && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-bg/60 px-3 py-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                  Código de reserva
+                </p>
+                <p className="mt-0.5 font-mono text-sm font-extrabold tracking-wider text-fg">
+                  {bookingCode || "—"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={copyManageInfo}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-line px-2.5 py-2 text-[11px] font-bold text-fg hover:bg-surface"
+              >
+                <ClipboardCopy className="h-3.5 w-3.5" aria-hidden />
+                {copiedCode ? "Copiado" : "Copiar"}
+              </button>
+            </div>
+          )}
 
           {app.services?.name && (
             <p className="flex items-center gap-2 text-sm text-fg">
@@ -144,6 +205,41 @@ export function AppointmentDetailModal({
             </p>
           )}
 
+          {(badge.key === "transfer_reported" ||
+            badge.key === "pending" ||
+            badge.key === "paid") &&
+            app.deposit_method === "alias" &&
+            app.transfer_reference && (
+              <div className="rounded-2xl border border-accent/30 bg-accent-soft/60 px-3.5 py-3">
+                <p className="text-[10px] font-bold uppercase tracking-wide text-accent-text">
+                  Referencia de transferencia
+                </p>
+                <p className="mt-1 break-all text-sm font-extrabold text-fg">
+                  {app.transfer_reference}
+                </p>
+              </div>
+            )}
+
+          {clientFields.length > 0 &&
+            clientFields
+              .filter((f) => app.custom_fields && f.field_key in (app.custom_fields || {}))
+              .map((f) => (
+                <p key={f.field_key} className="text-sm text-muted">
+                  <span className="font-semibold text-fg">{f.label}: </span>
+                  {formatCustomFieldValue(f, app.custom_fields?.[f.field_key])}
+                </p>
+              ))}
+
+          {clientFields.length === 0 &&
+            app.custom_fields &&
+            Object.keys(app.custom_fields).length > 0 &&
+            Object.entries(app.custom_fields).map(([key, value]) => (
+              <p key={key} className="text-sm text-muted">
+                <span className="font-semibold text-fg">{key}: </span>
+                {String(value)}
+              </p>
+            ))}
+
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-line px-3 py-3">
             <span className="text-xs font-bold uppercase tracking-wider text-muted">
               Seña
@@ -157,7 +253,7 @@ export function AppointmentDetailModal({
           </div>
         </div>
 
-        <footer className="space-y-2 border-t border-line px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+        <footer className="shrink-0 space-y-2 border-t border-line px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="flex flex-col gap-2">
             <button
               type="button"
@@ -230,10 +326,21 @@ export function AppointmentDetailModal({
                 className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-ok/25 bg-ok-soft px-3 py-2 text-xs font-bold text-ok disabled:opacity-50"
               >
                 <Check className="h-4 w-4" aria-hidden />
-                {markingPaid ? "Guardando…" : "Marcar paga"}
+                {markingPaid ? "Guardando…" : markPaidLabel}
               </button>
             )}
           </div>
+
+          {onReschedule && (
+            <button
+              type="button"
+              onClick={() => onReschedule(app)}
+              className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-line bg-bg px-3 py-2 text-xs font-bold text-fg transition hover:border-accent/40 hover:bg-accent-soft hover:text-accent-text"
+            >
+              <CalendarClock className="h-4 w-4" aria-hidden />
+              Reprogramar
+            </button>
+          )}
 
           <button
             type="button"

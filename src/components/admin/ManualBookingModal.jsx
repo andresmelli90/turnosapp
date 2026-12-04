@@ -10,6 +10,12 @@ import {
 } from "lucide-react";
 import { formatDisplayDate, addMinutesToTime } from "../../lib/dates";
 import { isValidEmail, isValidPhone } from "../../lib/format";
+import {
+  CustomFieldsInputs,
+  emptyCustomValues,
+  serializeCustomValues,
+  validateCustomValues,
+} from "../booking/CustomFieldsInputs";
 
 const field =
   "w-full min-w-0 rounded-xl border border-line bg-bg px-3 py-2.5 text-sm text-fg transition placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:opacity-60";
@@ -20,6 +26,7 @@ export function ManualBookingModal({
   date,
   stations,
   services,
+  clientFields = [],
   defaultStationId,
   defaultTime = "10:00",
   onClose,
@@ -32,8 +39,12 @@ export function ManualBookingModal({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [customValues, setCustomValues] = useState({});
+  const [showCustomErrors, setShowCustomErrors] = useState(false);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  const activeFields = clientFields.filter((f) => f.is_active !== false);
 
   useEffect(() => {
     if (!open) return;
@@ -44,8 +55,10 @@ export function ManualBookingModal({
     setName("");
     setPhone("");
     setEmail("");
+    setCustomValues(emptyCustomValues(activeFields));
+    setShowCustomErrors(false);
     setError(null);
-  }, [open, defaultStationId, stations, services, date, defaultTime]);
+  }, [open, defaultStationId, stations, services, date, defaultTime, clientFields]);
 
   useEffect(() => {
     if (!open) return;
@@ -82,6 +95,15 @@ export function ManualBookingModal({
       return;
     }
 
+    const customErrors = validateCustomValues(activeFields, customValues, {
+      showErrors: true,
+    });
+    if (Object.keys(customErrors).length > 0) {
+      setShowCustomErrors(true);
+      setError("Completá los campos adicionales del cliente.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -91,6 +113,7 @@ export function ManualBookingModal({
         client_name: name.trim(),
         client_phone: phone.trim(),
         client_email: email.trim() || null,
+        custom_fields: serializeCustomValues(activeFields, customValues),
         date: bookingDate,
         start_time: `${time}:00`,
         end_time: addMinutesToTime(time, service.duration_minutes),
@@ -296,6 +319,16 @@ export function ManualBookingModal({
             />
             <p className="mt-1.5 text-[11px] text-muted">Si lo cargás, le enviamos confirmación y recordatorio.</p>
           </div>
+
+          {activeFields.length > 0 && (
+            <CustomFieldsInputs
+              fields={activeFields}
+              values={customValues}
+              onChange={setCustomValues}
+              showErrors={showCustomErrors}
+              compact
+            />
+          )}
 
           {error && (
             <p role="alert" aria-live="polite" className="rounded-xl border border-bad/40 bg-bad-soft px-3.5 py-3 text-sm text-fg">

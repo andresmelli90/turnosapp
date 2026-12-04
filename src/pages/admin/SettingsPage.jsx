@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
   Check,
+  CreditCard,
   Edit2,
   Plus,
   Power,
@@ -11,14 +12,20 @@ import {
   Trash2,
   Users,
   Store,
+  Unplug,
   X,
   Clock,
+  Contact,
+  ExternalLink,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { ScheduleEditor } from "./ScheduleEditor";
+import { ScheduleBlocksEditor } from "./ScheduleBlocksEditor";
+import { ClientSettingsPanel } from "./ClientSettingsPanel";
 import { updateStationName } from "../../lib/stations";
 import { Spinner } from "../../components/ui/Skeleton";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { useToast } from "../../components/ui/Toast";
 
 const INPUT_CLASS =
   "w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15";
@@ -52,6 +59,7 @@ const TIMEZONE_OPTIONS = [
 
 const TABS = [
   { id: "comercio", label: "Comercio", icon: Store },
+  { id: "cliente", label: "Cliente", icon: Contact },
   { id: "puestos", label: "Puestos", icon: Users },
   { id: "servicios", label: "Servicios", icon: Scissors },
   { id: "horarios", label: "Horarios", icon: Clock },
@@ -77,12 +85,12 @@ function Switch({ checked, onChange, id }) {
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+      className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
         checked ? "bg-accent" : "bg-surface-2"
       }`}
     >
       <span
-        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface transition ${
+        className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-surface shadow-sm transition ${
           checked ? "translate-x-5" : "translate-x-0"
         }`}
       />
@@ -90,10 +98,11 @@ function Switch({ checked, onChange, id }) {
   );
 }
 
-const VALID_TABS = new Set(["comercio", "puestos", "servicios", "horarios"]);
+const VALID_TABS = new Set(["comercio", "cliente", "puestos", "servicios", "horarios"]);
 
 export function SettingsPage() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const tabFromUrl = searchParams.get("tab");
 
@@ -123,11 +132,22 @@ export function SettingsPage() {
   const [logoUrl, setLogoUrl] = useState("");
   const [notifyEmail, setNotifyEmail] = useState("");
   const [askClientEmail, setAskClientEmail] = useState(true);
+  const [requireClientEmail, setRequireClientEmail] = useState(false);
+  const [askClientPhone, setAskClientPhone] = useState(true);
+  const [requireClientPhone, setRequireClientPhone] = useState(false);
   const [allowStationChoice, setAllowStationChoice] = useState(true);
   const [requireDeposit, setRequireDeposit] = useState(false);
   const [defaultDepositAmount, setDefaultDepositAmount] = useState("");
+  const [aliasTransferEnabled, setAliasTransferEnabled] = useState(false);
+  const [transferAlias, setTransferAlias] = useState("");
+  const [transferHolderName, setTransferHolderName] = useState("");
+  const [transferCuit, setTransferCuit] = useState("");
+  const [transferNotes, setTransferNotes] = useState("");
   const [savingTenant, setSavingTenant] = useState(false);
   const [tenantSavedMsg, setTenantSavedMsg] = useState(false);
+  const [mpConnecting, setMpConnecting] = useState(false);
+  const [mpDisconnecting, setMpDisconnecting] = useState(false);
+  const [mpDisconnectConfirm, setMpDisconnectConfirm] = useState(false);
 
   const [newStationName, setNewStationName] = useState("");
   const [addingStation, setAddingStation] = useState(false);
@@ -150,7 +170,12 @@ export function SettingsPage() {
 
   const [errorMsg, setErrorMsg] = useState(null);
   const [schedules, setSchedules] = useState([]);
+  const [scheduleBlocks, setScheduleBlocks] = useState([]);
+  const [savingBlocks, setSavingBlocks] = useState(false);
   const [savingSchedules, setSavingSchedules] = useState(false);
+  const [clientFields, setClientFields] = useState([]);
+  const [savingContactFlags, setSavingContactFlags] = useState(false);
+  const [contactFlagsSaved, setContactFlagsSaved] = useState(false);
 
   const [editingStationId, setEditingStationId] = useState(null);
   const [editStationName, setEditStationName] = useState("");
@@ -160,6 +185,27 @@ export function SettingsPage() {
   const [deletingStation, setDeletingStation] = useState(false);
 
   const subscriptionActive = tenant?.subscription_status === "active";
+  const mpConnected = Boolean(tenant?.mp_connected_at);
+
+  useEffect(() => {
+    const mp = searchParams.get("mp");
+    if (!mp) return;
+    if (mp === "ok") {
+      toast.success("Mercado Pago conectado. Las señas irán a tu cuenta.");
+    } else {
+      const reason = searchParams.get("reason");
+      toast.error(
+        reason === "expired"
+          ? "La autorización expiró. Probá de nuevo."
+          : "No se pudo conectar Mercado Pago. Probá de nuevo."
+      );
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("mp");
+    next.delete("reason");
+    if (!next.get("tab")) next.set("tab", "comercio");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, toast]);
 
   useEffect(() => {
     async function loadSettings() {
@@ -187,7 +233,7 @@ export function SettingsPage() {
           throw new Error("No se encontró el comercio.");
         }
 
-        const [stRes, srvRes, schRes] = await Promise.all([
+        const [stRes, srvRes, schRes, fieldsRes, blocksRes] = await Promise.all([
           supabase
             .from("stations")
             .select("*")
@@ -202,9 +248,22 @@ export function SettingsPage() {
             .from("schedules")
             .select("*")
             .eq("tenant_id", tenantData.id),
+          supabase
+            .from("client_form_fields")
+            .select("*")
+            .eq("tenant_id", tenantData.id)
+            .order("sort_order", { ascending: true }),
+          supabase
+            .from("schedule_blocks")
+            .select(
+              "id, tenant_id, station_id, start_date, end_date, start_time, end_time, title, created_at"
+            )
+            .eq("tenant_id", tenantData.id)
+            .order("start_date", { ascending: true }),
         ]);
 
         setTenant(tenantData);
+        setClientFields(fieldsRes.data ?? []);
         setBusinessName(tenantData.business_name);
         setSlug(tenantData.slug);
         setPhone(tenantData.phone ?? "");
@@ -214,15 +273,24 @@ export function SettingsPage() {
         setLogoUrl(tenantData.logo_url ?? "");
         setNotifyEmail(tenantData.notify_email ?? "");
         setAskClientEmail(tenantData.ask_client_email !== false);
+        setRequireClientEmail(Boolean(tenantData.require_client_email));
+        setAskClientPhone(tenantData.ask_client_phone !== false);
+        setRequireClientPhone(Boolean(tenantData.require_client_phone));
         setAllowStationChoice(Boolean(tenantData.allow_station_choice));
         setRequireDeposit(Boolean(tenantData.require_deposit));
         setDefaultDepositAmount(
           tenantData.default_deposit_amount ? String(tenantData.default_deposit_amount) : ""
         );
+        setAliasTransferEnabled(Boolean(tenantData.alias_transfer_enabled));
+        setTransferAlias(tenantData.transfer_alias ?? "");
+        setTransferHolderName(tenantData.transfer_holder_name ?? "");
+        setTransferCuit(tenantData.transfer_cuit ?? "");
+        setTransferNotes(tenantData.transfer_notes ?? "");
 
         setStations(stRes.data ?? []);
         setServices(srvRes.data ?? []);
         setSchedules(schRes.data ?? []);
+        setScheduleBlocks(blocksRes.error ? [] : blocksRes.data ?? []);
       } catch (err) {
         setErrorMsg(err.message);
       } finally {
@@ -232,6 +300,83 @@ export function SettingsPage() {
 
     loadSettings();
   }, [navigate]);
+
+  async function handleConnectMp() {
+    setMpConnecting(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("mp-oauth-start", {
+        body: {},
+      });
+      if (error) throw new Error(error.message || "No se pudo iniciar la vinculación.");
+      if (data?.error) throw new Error(data.error);
+      if (!data?.authUrl) throw new Error("Respuesta inválida del servidor.");
+      window.location.assign(data.authUrl);
+    } catch (err) {
+      setMpConnecting(false);
+      setErrorMsg(err.message || "No se pudo conectar Mercado Pago.");
+      toast.error(err.message || "No se pudo conectar Mercado Pago.");
+    }
+  }
+
+  async function handleDisconnectMp() {
+    setMpDisconnecting(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase.functions.invoke("mp-oauth-disconnect", {
+        body: {},
+      });
+      if (error) throw new Error(error.message || "No se pudo desconectar.");
+      if (data?.error) throw new Error(data.error);
+      setTenant((prev) =>
+        prev
+          ? {
+              ...prev,
+              mp_connected_at: null,
+              mp_nickname: null,
+              mp_collector_id: null,
+            }
+          : prev
+      );
+      setMpDisconnectConfirm(false);
+      toast.success("Mercado Pago desconectado.");
+    } catch (err) {
+      setErrorMsg(err.message || "No se pudo desconectar Mercado Pago.");
+      toast.error(err.message || "No se pudo desconectar Mercado Pago.");
+    } finally {
+      setMpDisconnecting(false);
+    }
+  }
+
+  async function handleSaveContactFlags() {
+    if (!tenant) return;
+    setSavingContactFlags(true);
+    setErrorMsg(null);
+    setContactFlagsSaved(false);
+    const { data, error } = await supabase
+      .from("tenants")
+      .update({
+        ask_client_email: askClientEmail,
+        require_client_email: askClientEmail && requireClientEmail,
+        ask_client_phone: askClientPhone,
+        require_client_phone: askClientPhone && requireClientPhone,
+      })
+      .eq("id", tenant.id)
+      .select()
+      .single();
+    setSavingContactFlags(false);
+    if (error) {
+      setErrorMsg("No se pudieron guardar los datos de contacto.");
+      return;
+    }
+    setTenant(data);
+    setAskClientEmail(data.ask_client_email !== false);
+    setRequireClientEmail(Boolean(data.require_client_email));
+    setAskClientPhone(data.ask_client_phone !== false);
+    setRequireClientPhone(Boolean(data.require_client_phone));
+    setContactFlagsSaved(true);
+    setTimeout(() => setContactFlagsSaved(false), 2500);
+  }
 
   async function handleSaveTenant(e) {
     e.preventDefault();
@@ -260,6 +405,14 @@ export function SettingsPage() {
       : 0;
 
     const parsedBookingWindow = Math.min(60, Math.max(7, Number(bookingWindowDays) || 14));
+    const cleanAlias = transferAlias.trim();
+    const aliasEnabled = Boolean(aliasTransferEnabled && cleanAlias);
+
+    if (aliasTransferEnabled && !cleanAlias) {
+      setSavingTenant(false);
+      setErrorMsg("Para habilitar transferencia por alias, cargá el alias o CBU/CVU.");
+      return;
+    }
 
     const { data, error } = await supabase
       .from("tenants")
@@ -272,10 +425,14 @@ export function SettingsPage() {
         address: address.trim() || null,
         logo_url: logoUrl.trim() || null,
         notify_email: notifyEmail.trim() || null,
-        ask_client_email: askClientEmail,
         allow_station_choice: allowStationChoice,
         require_deposit: requireDeposit,
         default_deposit_amount: parsedDefaultDeposit,
+        alias_transfer_enabled: aliasEnabled,
+        transfer_alias: cleanAlias || null,
+        transfer_holder_name: transferHolderName.trim() || null,
+        transfer_cuit: transferCuit.trim() || null,
+        transfer_notes: transferNotes.trim() || null,
       })
       .eq("id", tenant.id)
       .select()
@@ -299,10 +456,14 @@ export function SettingsPage() {
     setAddress(data.address ?? "");
     setLogoUrl(data.logo_url ?? "");
     setNotifyEmail(data.notify_email ?? "");
-    setAskClientEmail(data.ask_client_email !== false);
     setDefaultDepositAmount(
       data.default_deposit_amount ? String(data.default_deposit_amount) : ""
     );
+    setAliasTransferEnabled(Boolean(data.alias_transfer_enabled));
+    setTransferAlias(data.transfer_alias ?? "");
+    setTransferHolderName(data.transfer_holder_name ?? "");
+    setTransferCuit(data.transfer_cuit ?? "");
+    setTransferNotes(data.transfer_notes ?? "");
     setTenantSavedMsg(true);
     setTimeout(() => setTenantSavedMsg(false), 2500);
   }
@@ -596,6 +757,52 @@ export function SettingsPage() {
     );
   }
 
+  async function handleCreateScheduleBlock(payload) {
+    if (!tenant) return;
+    setSavingBlocks(true);
+    setErrorMsg(null);
+    try {
+      const { data, error } = await supabase
+        .from("schedule_blocks")
+        .insert({
+          tenant_id: tenant.id,
+          title: payload.title,
+          start_date: payload.start_date,
+          end_date: payload.end_date,
+          start_time: payload.start_time,
+          end_time: payload.end_time,
+          station_id: payload.station_id,
+        })
+        .select(
+          "id, tenant_id, station_id, start_date, end_date, start_time, end_time, title, created_at"
+        )
+        .single();
+      if (error) {
+        throw new Error(
+          "No se pudo crear el bloqueo. ¿Aplicaste la migración de feriados?"
+        );
+      }
+      setScheduleBlocks((prev) =>
+        [...prev, data].sort((a, b) => a.start_date.localeCompare(b.start_date))
+      );
+      toast.success("Bloqueo agregado.");
+    } finally {
+      setSavingBlocks(false);
+    }
+  }
+
+  async function handleDeleteScheduleBlock(id) {
+    if (!tenant) return;
+    const { error } = await supabase
+      .from("schedule_blocks")
+      .delete()
+      .eq("id", id)
+      .eq("tenant_id", tenant.id);
+    if (error) throw new Error("No se pudo eliminar el bloqueo.");
+    setScheduleBlocks((prev) => prev.filter((b) => b.id !== id));
+    toast.success("Bloqueo eliminado.");
+  }
+
   async function handleSaveSchedules(targetStationId, activeBlocks) {
     if (!tenant) return;
     setSavingSchedules(true);
@@ -682,41 +889,40 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-bg text-fg pb-14">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5">
-          <div className="flex items-center gap-3">
+    <div className="safe-bottom min-h-screen bg-bg pb-14 text-fg">
+      <header className="safe-top sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
             <Link
               to="/admin"
-              className="rounded-xl border border-line bg-bg p-2 text-muted hover:border-accent hover:text-accent-text transition"
+              aria-label="Volver al panel"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-bg text-muted transition hover:border-accent hover:text-accent-text"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
-            <div>
-              <h1 className="text-base font-semibold text-fg">Configuración del comercio</h1>
-              <p className="text-xs text-muted">
-                Estaciones, servicios, señas y preferencias de reserva
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-semibold text-fg">Configuración</h1>
+              <p className="truncate text-xs text-muted">
+                Puestos, servicios, señas y reservas
               </p>
             </div>
           </div>
 
           {tenant && (
-            <div className="flex flex-col items-end gap-1">
-              <span
-                className={`rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${
-                  subscriptionActive
-                    ? "bg-ok-soft text-ok"
-                    : "bg-warn-soft text-warn"
-                }`}
-              >
-                {tenant.subscription_plan || "—"} · {tenant.subscription_status || "—"}
-              </span>
-            </div>
+            <span
+              className={`self-start rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide sm:self-auto ${
+                subscriptionActive
+                  ? "bg-ok-soft text-ok"
+                  : "bg-warn-soft text-warn"
+              }`}
+            >
+              {tenant.subscription_plan || "—"} · {tenant.subscription_status || "—"}
+            </span>
           )}
         </div>
 
         <nav
-          className="mx-auto flex max-w-4xl gap-1 overflow-x-auto px-4 pb-3"
+          className="no-scrollbar mx-auto flex max-w-4xl gap-1.5 overflow-x-auto px-4 pb-3"
           aria-label="Secciones de configuración"
         >
           {TABS.map(({ id, label, icon: Icon }) => (
@@ -724,7 +930,7 @@ export function SettingsPage() {
               key={id}
               type="button"
               onClick={() => selectTab(id)}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+              className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                 tab === id
                   ? "bg-accent text-accent-fg"
                   : "border border-line bg-bg text-muted hover:text-fg"
@@ -737,7 +943,7 @@ export function SettingsPage() {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 pt-6 space-y-6">
+      <main className="mx-auto max-w-4xl space-y-6 px-3 pt-5 sm:px-4 sm:pt-6">
         {errorMsg && (
           <div className="rounded-xl border border-line bg-bad-soft p-3.5 text-xs text-bad">
             {errorMsg}
@@ -752,9 +958,9 @@ export function SettingsPage() {
         )}
 
         {tab === "comercio" && (
-          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
             <div className="flex items-center gap-2 text-fg">
-              <Store className="h-4 w-4 text-accent-text" />
+              <Store className="h-4 w-4 shrink-0 text-accent-text" />
               <h2 className="text-sm font-semibold">Datos generales, reservas y señas</h2>
             </div>
 
@@ -852,20 +1058,6 @@ export function SettingsPage() {
                 </p>
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-bg p-3.5">
-                <div>
-                  <p className="text-sm font-medium text-fg">Pedir email en la reserva pública</p>
-                  <p className="text-xs text-muted">
-                    Campo opcional para enviar confirmación y recordatorio automático.
-                  </p>
-                </div>
-                <Switch
-                  id="switch-ask-email"
-                  checked={askClientEmail}
-                  onChange={setAskClientEmail}
-                />
-              </div>
-
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="settings-timezone" className="mb-1 block text-xs text-muted">
@@ -918,12 +1110,166 @@ export function SettingsPage() {
               </div>
 
               <div className="rounded-xl border border-line bg-bg p-3.5 space-y-3">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-fg">Mercado Pago</p>
+                    <p className="text-xs text-muted">
+                      Conectá tu cuenta para que las señas se acrediten directamente ahí.
+                    </p>
+                    <p className="mt-1.5 text-[11px] leading-snug text-muted">
+                      Mercado Pago cobra una comisión por cada cobro. El porcentaje depende de tu
+                      provincia, el medio que elija el cliente y el plazo de acreditación; por eso
+                      no lo fijamos acá.
+                    </p>
+                    <a
+                      href="https://www.mercadopago.com.ar/costs-section"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-bold text-accent-text hover:underline"
+                    >
+                      Ver comisiones en Mercado Pago
+                      <ExternalLink className="h-3 w-3" aria-hidden />
+                    </a>
+                  </div>
+                  <CreditCard className="mt-0.5 h-4 w-4 shrink-0 text-accent-text" aria-hidden />
+                </div>
+
+                {mpConnected ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ok/25 bg-ok/10 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-fg">Conectado</p>
+                      <p className="truncate text-xs text-muted">
+                        {tenant.mp_nickname
+                          ? `@${tenant.mp_nickname}`
+                          : tenant.mp_collector_id
+                            ? `Cuenta ${tenant.mp_collector_id}`
+                            : "Cuenta vinculada"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setMpDisconnectConfirm(true)}
+                      disabled={mpDisconnecting}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-xs font-bold text-fg hover:border-bad/40 hover:text-bad disabled:opacity-50"
+                    >
+                      <Unplug className="h-3.5 w-3.5" aria-hidden />
+                      Desconectar
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleConnectMp}
+                      disabled={mpConnecting}
+                      className={`${PRIMARY_BTN} w-full sm:w-auto`}
+                    >
+                      <CreditCard className="h-4 w-4" aria-hidden />
+                      {mpConnecting ? "Redirigiendo…" : "Conectar Mercado Pago"}
+                    </button>
+                    {requireDeposit && !aliasTransferEnabled && (
+                      <p className="text-xs text-bad">
+                        Tenés la seña activada pero aún no conectaste Mercado Pago ni habilitaste
+                        transferencia por alias. Los clientes no van a poder pagar hasta que
+                        configures al menos un medio.
+                      </p>
+                    )}
+                    {requireDeposit && aliasTransferEnabled && (
+                      <p className="text-xs text-muted">
+                        Sin Mercado Pago, los clientes solo podrán señar por transferencia al
+                        alias.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-bg p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-fg">Transferencia por alias</p>
+                    <p className="text-xs text-muted">
+                      El cliente ve el alias, transfiere y avisa. Vos confirmás la seña a mano.
+                    </p>
+                  </div>
+                  <Switch
+                    id="switch-alias-transfer"
+                    checked={aliasTransferEnabled}
+                    onChange={setAliasTransferEnabled}
+                  />
+                </div>
+
+                {aliasTransferEnabled && (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1 sm:col-span-2">
+                      <label htmlFor="settings-transfer-alias" className="block text-xs text-muted">
+                        Alias / CBU / CVU
+                      </label>
+                      <input
+                        id="settings-transfer-alias"
+                        type="text"
+                        maxLength={60}
+                        placeholder="Ej. mi.negocio.mp"
+                        value={transferAlias}
+                        onChange={(e) => setTransferAlias(e.target.value)}
+                        className={INPUT_CLASS}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="settings-transfer-holder" className="block text-xs text-muted">
+                        Titular de la cuenta
+                      </label>
+                      <input
+                        id="settings-transfer-holder"
+                        type="text"
+                        maxLength={120}
+                        placeholder="Nombre y apellido"
+                        value={transferHolderName}
+                        onChange={(e) => setTransferHolderName(e.target.value)}
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="settings-transfer-cuit" className="block text-xs text-muted">
+                        CUIT / CUIL (opcional)
+                      </label>
+                      <input
+                        id="settings-transfer-cuit"
+                        type="text"
+                        maxLength={20}
+                        placeholder="20-12345678-9"
+                        value={transferCuit}
+                        onChange={(e) => setTransferCuit(e.target.value)}
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <label htmlFor="settings-transfer-notes" className="block text-xs text-muted">
+                        Indicaciones para el cliente (opcional)
+                      </label>
+                      <textarea
+                        id="settings-transfer-notes"
+                        rows={2}
+                        maxLength={300}
+                        placeholder="Ej. En el concepto poné tu nombre y el día del turno"
+                        value={transferNotes}
+                        onChange={(e) => setTransferNotes(e.target.value)}
+                        className={`${INPUT_CLASS} resize-none`}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-line bg-bg p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <p className="text-sm font-medium text-fg">Pedir seña para confirmar turnos</p>
                     <p className="text-xs text-muted">
                       Define la regla general del local. Cada servicio puede heredarla, cambiar el
-                      monto o quedar sin seña.
+                      monto o quedar sin seña. El cliente puede pagar con Mercado Pago y/o
+                      transferencia al alias, según lo que habilites arriba.
                     </p>
                   </div>
                   <Switch
@@ -942,13 +1288,20 @@ export function SettingsPage() {
                       id="settings-default-deposit"
                       type="number"
                       min="0"
-                      step="100"
+                      step="1"
                       placeholder="Ej. 5000"
                       value={defaultDepositAmount}
                       onChange={(e) => setDefaultDepositAmount(e.target.value)}
                       className={INPUT_CLASS}
                     />
                   </div>
+                )}
+
+                {requireDeposit && !mpConnected && !aliasTransferEnabled && (
+                  <p className="text-xs text-bad">
+                    Activá Mercado Pago y/o transferencia por alias para que los clientes puedan
+                    señar.
+                  </p>
                 )}
               </div>
 
@@ -968,19 +1321,39 @@ export function SettingsPage() {
           </section>
         )}
 
+        {tab === "cliente" && (
+          <ClientSettingsPanel
+            tenant={tenant}
+            fields={clientFields}
+            setFields={setClientFields}
+            askClientEmail={askClientEmail}
+            setAskClientEmail={setAskClientEmail}
+            requireClientEmail={requireClientEmail}
+            setRequireClientEmail={setRequireClientEmail}
+            askClientPhone={askClientPhone}
+            setAskClientPhone={setAskClientPhone}
+            requireClientPhone={requireClientPhone}
+            setRequireClientPhone={setRequireClientPhone}
+            onSaveContactFlags={handleSaveContactFlags}
+            savingContact={savingContactFlags}
+            contactSaved={contactFlagsSaved}
+            setErrorMsg={setErrorMsg}
+          />
+        )}
+
         {tab === "puestos" && (
-          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-fg">
-                <Users className="h-4 w-4 text-accent-text" />
-                <h2 className="text-sm font-semibold">Estaciones / Profesionales</h2>
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2 text-fg">
+                <Users className="h-4 w-4 shrink-0 text-accent-text" />
+                <h2 className="truncate text-sm font-semibold">Puestos / Profesionales</h2>
               </div>
-              <span className="text-xs text-muted">
+              <span className="shrink-0 text-xs text-muted">
                 {stations.filter((s) => s.is_active).length} activa(s)
               </span>
             </div>
 
-            <form onSubmit={handleAddStation} className="flex gap-2">
+            <form onSubmit={handleAddStation} className="flex flex-col gap-2 sm:flex-row">
               <input
                 id="new-station-name"
                 type="text"
@@ -993,7 +1366,7 @@ export function SettingsPage() {
               <button
                 type="submit"
                 disabled={addingStation || !newStationName.trim()}
-                className={`${PRIMARY_BTN} shrink-0 text-xs py-2`}
+                className={`${PRIMARY_BTN} min-h-11 w-full shrink-0 text-xs sm:w-auto sm:py-2`}
               >
                 <Plus className="h-4 w-4" />
                 Agregar
@@ -1008,10 +1381,10 @@ export function SettingsPage() {
                 return (
                   <div
                     key={station.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                    className="flex flex-col gap-3 px-3 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-4 sm:py-3"
                   >
                     {isEditing ? (
-                      <div className="flex flex-1 items-center gap-2">
+                      <div className="flex w-full flex-1 items-center gap-2">
                         <input
                           type="text"
                           value={editStationName}
@@ -1027,13 +1400,13 @@ export function SettingsPage() {
                               cancelEditingStation();
                             }
                           }}
-                          className="flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
+                          className="min-h-10 min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                         />
                         <button
                           type="button"
                           disabled={isSaving}
                           onClick={() => handleSaveStationEdit(station.id)}
-                          className="rounded-lg bg-ok p-1.5 text-accent-fg disabled:opacity-50"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-lg bg-ok text-accent-fg disabled:opacity-50"
                           title="Guardar nombre"
                         >
                           <Check className="h-4 w-4" />
@@ -1042,7 +1415,7 @@ export function SettingsPage() {
                           type="button"
                           disabled={isSaving}
                           onClick={cancelEditingStation}
-                          className="rounded-lg border border-line p-1.5 text-muted hover:text-fg disabled:opacity-50"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-muted hover:text-fg disabled:opacity-50"
                           title="Cancelar"
                         >
                           <X className="h-4 w-4" />
@@ -1050,14 +1423,14 @@ export function SettingsPage() {
                       </div>
                     ) : (
                       <>
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
                           <span
-                            className={`h-2 w-2 rounded-full ${
+                            className={`h-2 w-2 shrink-0 rounded-full ${
                               station.is_active ? "bg-ok" : "bg-muted"
                             }`}
                           />
                           <span
-                            className={`text-sm font-medium ${
+                            className={`truncate text-sm font-medium ${
                               station.is_active ? "text-fg" : "text-muted line-through"
                             }`}
                           >
@@ -1065,11 +1438,11 @@ export function SettingsPage() {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="grid grid-cols-[auto_1fr_auto] gap-2 sm:flex sm:items-center">
                           <button
                             type="button"
                             onClick={() => startEditingStation(station)}
-                            className="rounded-lg border border-line p-1.5 text-muted hover:border-accent hover:text-accent-text transition"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-muted transition hover:border-accent hover:text-accent-text"
                             title="Editar puesto"
                           >
                             <Edit2 className="h-3.5 w-3.5" />
@@ -1077,7 +1450,7 @@ export function SettingsPage() {
                           <button
                             type="button"
                             onClick={() => handleToggleStation(station)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
                               station.is_active
                                 ? "border-line text-muted hover:border-bad hover:text-bad"
                                 : "border-line bg-ok-soft text-ok"
@@ -1090,7 +1463,7 @@ export function SettingsPage() {
                             type="button"
                             onClick={() => requestDeleteStation(station)}
                             disabled={stations.length <= 1}
-                            className="rounded-lg border border-line p-1.5 text-muted transition hover:border-bad hover:text-bad disabled:cursor-not-allowed disabled:opacity-40"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-muted transition hover:border-bad hover:text-bad disabled:cursor-not-allowed disabled:opacity-40"
                             title={
                               stations.length <= 1
                                 ? "Debe quedar al menos 1 puesto"
@@ -1110,7 +1483,7 @@ export function SettingsPage() {
         )}
 
         {tab === "servicios" && (
-          <section className="rounded-2xl border border-line bg-surface p-5 space-y-4">
+          <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
             <div className="flex items-center gap-2 text-fg">
               <Scissors className="h-4 w-4 text-accent-text" />
               <h2 className="text-sm font-semibold">Servicios, precios y señas</h2>
@@ -1161,7 +1534,7 @@ export function SettingsPage() {
                 <input
                   type="number"
                   min="0"
-                  step="100"
+                  step="1"
                   disabled={newServiceDepositMode === "false"}
                   placeholder="Monto seña ($)"
                   value={newServiceDepositAmount}
@@ -1172,7 +1545,7 @@ export function SettingsPage() {
                 <button
                   type="submit"
                   disabled={addingService || !newServiceName.trim()}
-                  className={`${PRIMARY_BTN} text-xs py-2`}
+                  className={`${PRIMARY_BTN} min-h-11 w-full text-xs sm:w-auto sm:py-2`}
                 >
                   <Plus className="h-4 w-4" />
                   Agregar
@@ -1185,17 +1558,17 @@ export function SettingsPage() {
                 const isEditing = editingServiceId === service.id;
 
                 return (
-                  <div key={service.id} className="px-4 py-3">
+                  <div key={service.id} className="px-3 py-3.5 sm:px-4 sm:py-3">
                     {isEditing ? (
                       <div className="space-y-2">
-                        <div className="grid gap-2 sm:grid-cols-[1fr_110px_120px] items-center">
+                        <div className="grid items-center gap-2 sm:grid-cols-[1fr_110px_120px]">
                           <input
                             type="text"
                             value={editServiceForm.name}
                             onChange={(e) =>
                               setEditServiceForm((f) => ({ ...f, name: e.target.value }))
                             }
-                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15"
                           />
                           <select
                             value={editServiceForm.duration_minutes}
@@ -1205,7 +1578,7 @@ export function SettingsPage() {
                                 duration_minutes: Number(e.target.value),
                               }))
                             }
-                            className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg focus:border-accent focus:outline-none"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg focus:border-accent focus:outline-none"
                           >
                             {[15, 30, 45, 60, 75, 90, 120].map((min) => (
                               <option key={min} value={min}>
@@ -1220,11 +1593,11 @@ export function SettingsPage() {
                             onChange={(e) =>
                               setEditServiceForm((f) => ({ ...f, price: e.target.value }))
                             }
-                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg focus:border-accent focus:outline-none"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg focus:border-accent focus:outline-none"
                           />
                         </div>
 
-                        <div className="grid gap-2 sm:grid-cols-[1fr_160px_auto] items-center">
+                        <div className="grid items-center gap-2 sm:grid-cols-[1fr_160px_auto]">
                           <select
                             value={editServiceForm.deposit_mode}
                             onChange={(e) =>
@@ -1233,7 +1606,7 @@ export function SettingsPage() {
                                 deposit_mode: e.target.value,
                               }))
                             }
-                            className="rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                           >
                             <option value="inherit">Seña: Heredar del comercio</option>
                             <option value="true">Seña: Exigir en este servicio</option>
@@ -1243,7 +1616,7 @@ export function SettingsPage() {
                           <input
                             type="number"
                             min="0"
-                            step="100"
+                            step="1"
                             disabled={editServiceForm.deposit_mode === "false"}
                             placeholder="Monto seña ($)"
                             value={editServiceForm.deposit_amount}
@@ -1253,14 +1626,14 @@ export function SettingsPage() {
                                 deposit_amount: e.target.value,
                               }))
                             }
-                            className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg placeholder:text-muted/70 disabled:opacity-50"
+                            className="min-h-10 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted/70 disabled:opacity-50"
                           />
 
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-stretch gap-2 sm:justify-end">
                             <button
                               type="button"
                               onClick={() => handleSaveServiceEdit(service.id)}
-                              className="rounded-lg bg-ok p-1.5 text-accent-fg"
+                              className="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-ok text-accent-fg sm:w-10 sm:flex-none"
                               title="Guardar"
                             >
                               <Check className="h-4 w-4" />
@@ -1268,7 +1641,7 @@ export function SettingsPage() {
                             <button
                               type="button"
                               onClick={() => setEditingServiceId(null)}
-                              className="rounded-lg border border-line p-1.5 text-muted hover:text-fg"
+                              className="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-line text-muted hover:text-fg sm:w-10 sm:flex-none"
                               title="Cancelar"
                             >
                               <X className="h-4 w-4" />
@@ -1277,10 +1650,10 @@ export function SettingsPage() {
                         </div>
                       </div>
                     ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
+                      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+                        <div className="min-w-0">
                           <p
-                            className={`text-sm font-medium ${
+                            className={`truncate text-sm font-medium ${
                               service.is_active ? "text-fg" : "text-muted line-through"
                             }`}
                           >
@@ -1295,11 +1668,11 @@ export function SettingsPage() {
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="grid grid-cols-[auto_1fr] gap-2 sm:flex sm:items-center">
                           <button
                             type="button"
                             onClick={() => startEditingService(service)}
-                            className="rounded-lg border border-line p-1.5 text-muted hover:border-accent hover:text-accent-text transition"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line text-muted transition hover:border-accent hover:text-accent-text"
                             title="Editar servicio"
                           >
                             <Edit2 className="h-3.5 w-3.5" />
@@ -1307,7 +1680,7 @@ export function SettingsPage() {
                           <button
                             type="button"
                             onClick={() => handleToggleService(service)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                            className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
                               service.is_active
                                 ? "border-line text-muted hover:border-bad hover:text-bad"
                                 : "border-line bg-ok-soft text-ok"
@@ -1327,12 +1700,22 @@ export function SettingsPage() {
         )}
 
         {tab === "horarios" && (
-          <ScheduleEditor
-            stations={stations}
-            schedules={schedules}
-            onSaveSchedules={handleSaveSchedules}
-            saving={savingSchedules}
-          />
+          <>
+            <ScheduleEditor
+              stations={stations}
+              schedules={schedules}
+              onSaveSchedules={handleSaveSchedules}
+              saving={savingSchedules}
+            />
+            <ScheduleBlocksEditor
+              stations={stations.filter((s) => s.is_active !== false)}
+              blocks={scheduleBlocks}
+              timeZone={timezone}
+              saving={savingBlocks}
+              onCreate={handleCreateScheduleBlock}
+              onDelete={handleDeleteScheduleBlock}
+            />
+          </>
         )}
       </main>
 
@@ -1461,6 +1844,21 @@ export function SettingsPage() {
           </p>
         )}
       </ConfirmDialog>
+
+      <ConfirmDialog
+        open={mpDisconnectConfirm}
+        loading={mpDisconnecting}
+        danger
+        title="¿Desconectar Mercado Pago?"
+        description="Dejarás de poder cobrar señas hasta que vuelvas a conectar una cuenta."
+        confirmLabel="Sí, desconectar"
+        cancelLabel="Volver"
+        onConfirm={handleDisconnectMp}
+        onCancel={() => {
+          if (mpDisconnecting) return;
+          setMpDisconnectConfirm(false);
+        }}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowUpRight,
+  Banknote,
   BarChart3,
   Bell,
   BellOff,
@@ -13,11 +14,13 @@ import {
   Clock3,
   ExternalLink,
   LogOut,
+  Menu,
   Moon,
   Plus,
   Settings,
   Sparkles,
   Sun,
+  X,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAdminDashboard } from "../../hooks/useAdminDashboard";
@@ -37,6 +40,12 @@ import {
 } from "../../lib/dates";
 import { whatsappUrl } from "../../lib/format";
 import { loadNotifyPrefs, saveNotifyPrefs } from "../../lib/notifyPrefs";
+import {
+  getDefaultCalendarPrefs,
+  loadCalendarPrefs,
+  resetCalendarPrefs,
+  saveCalendarPrefs,
+} from "../../lib/calendarPrefs";
 import { playNotifyChime } from "../../lib/notifySound";
 import { useToast } from "../../components/ui/Toast";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
@@ -46,11 +55,14 @@ import { DayToolbar } from "../../components/admin/DayToolbar";
 import { StationColumn } from "../../components/admin/StationColumn";
 import { ManualBookingModal } from "../../components/admin/ManualBookingModal";
 import { OnboardingChecklist } from "../../components/admin/OnboardingChecklist";
+import { PendingTransfersMenu } from "../../components/admin/PendingTransfersMenu";
+import { getDepositBadge } from "../../components/admin/depositBadge";
 import { WeekCalendarView, shiftWeekFromDate } from "../../components/admin/WeekCalendarView";
 import { MonthCalendarView } from "../../components/admin/MonthCalendarView";
 import { DayCalendarView } from "../../components/admin/DayCalendarView";
 import { AppointmentDetailModal } from "../../components/admin/AppointmentDetailModal";
-import { getDepositBadge } from "../../components/admin/depositBadge";
+import { CalendarSettingsModal } from "../../components/admin/CalendarSettingsModal";
+import { RescheduleModal } from "../../components/admin/RescheduleModal";
 
 const headerBtn =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line/80 bg-surface/80 px-3 py-2 text-xs font-semibold text-fg shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/50 hover:bg-surface hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
@@ -85,6 +97,9 @@ export function DashboardPage() {
   const [dateReady, setDateReady] = useState(false);
   const [viewMode, setViewMode] = useState(loadViewMode);
   const [filter, setFilter] = useState("all");
+  const [pendingTransfersOpen, setPendingTransfersOpen] = useState(false);
+  const [calendarPrefs, setCalendarPrefs] = useState(() => loadCalendarPrefs());
+  const [calendarSettingsOpen, setCalendarSettingsOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [modal, setModal] = useState({
     open: false,
@@ -93,6 +108,7 @@ export function DashboardPage() {
     time: "10:00",
   });
   const [detailApp, setDetailApp] = useState(null);
+  const [rescheduleApp, setRescheduleApp] = useState(null);
   const [markingPaidId, setMarkingPaidId] = useState(null);
   const [emailSendingId, setEmailSendingId] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -115,7 +131,9 @@ export function DashboardPage() {
     return prefs;
   });
   const [notifyMenuOpen, setNotifyMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const notifyMenuRef = useRef(null);
+  const mobileMenuRef = useRef(null);
 
   const servicesRef = useRef([]);
   const selectedDateRef = useRef(selectedDate);
@@ -132,18 +150,27 @@ export function DashboardPage() {
   }, [notifyPrefs]);
 
   useEffect(() => {
-    if (!notifyMenuOpen) return;
+    if (!notifyMenuOpen && !mobileMenuOpen) return;
     const onDoc = (e) => {
-      if (!notifyMenuRef.current?.contains(e.target)) setNotifyMenuOpen(false);
+      if (notifyMenuOpen && !notifyMenuRef.current?.contains(e.target)) {
+        setNotifyMenuOpen(false);
+      }
+      if (mobileMenuOpen && !mobileMenuRef.current?.contains(e.target)) {
+        setMobileMenuOpen(false);
+      }
     };
-    const onKey = (e) => e.key === "Escape" && setNotifyMenuOpen(false);
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      setNotifyMenuOpen(false);
+      setMobileMenuOpen(false);
+    };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [notifyMenuOpen]);
+  }, [notifyMenuOpen, mobileMenuOpen]);
 
   const updateNotifyPrefs = useCallback((patch) => {
     setNotifyPrefs((prev) => saveNotifyPrefs({ ...prev, ...patch }));
@@ -162,10 +189,17 @@ export function DashboardPage() {
     const who = row.client_name || "Cliente";
 
     let message;
+    let browserTitle = "Nuevo turno";
     if (type === "paid") {
       message = dayLabel
         ? `Seña pagada: ${who} · ${dayLabel} ${time} hs`
         : `Seña pagada: ${who} · ${time} hs · ${serviceName}`;
+      browserTitle = "Seña acreditada";
+    } else if (type === "transfer_claimed") {
+      message = dayLabel
+        ? `Cliente dice que transfirió la seña: ${who} · ${dayLabel} ${time} hs`
+        : `Cliente dice que transfirió la seña: ${who} · ${time} hs · ${serviceName}`;
+      browserTitle = "Transferencia informada";
     } else if (row.status === "pending_payment") {
       message = dayLabel
         ? `Nueva reserva (pendiente de seña): ${who} · ${dayLabel} ${time} hs`
@@ -177,7 +211,11 @@ export function DashboardPage() {
     }
 
     if (prefs.toasts) toastRef.current.info(message, 7000);
-    if (prefs.sound) playNotifyChime(type === "paid" ? "paid" : "created");
+    if (prefs.sound) {
+      playNotifyChime(
+        type === "paid" || type === "transfer_claimed" ? "paid" : "created"
+      );
+    }
 
     if (
       prefs.browser &&
@@ -186,7 +224,7 @@ export function DashboardPage() {
       document.visibilityState === "hidden"
     ) {
       try {
-        new Notification(type === "paid" ? "Seña acreditada" : "Nuevo turno", {
+        new Notification(browserTitle, {
           body: message,
           tag: `appt-${row.id}-${type}`,
         });
@@ -221,14 +259,19 @@ export function DashboardPage() {
     services,
     schedules,
     schedulesCount,
+    scheduleBlocks,
     appointments,
+    pendingTransferConfirmations,
+    clientFields,
     setStations,
     cancelAppointment,
+    cancelDayAppointments,
     markReminderSent,
     markEmailReminderSent,
     markDepositPaid,
     markRefundDone,
     createManualAppointment,
+    rescheduleAppointment,
     retry,
   } = useAdminDashboard(selectedDate, {
     onRealtimeAppointment: handleRealtimeAppointment,
@@ -315,6 +358,7 @@ export function DashboardPage() {
       total: dayAppointments.length,
       paidCount: 0,
       pendingCount: 0,
+      transferReportedCount: 0,
       refundCount: 0,
       noneCount: 0,
       paidTotal: 0,
@@ -329,6 +373,9 @@ export function DashboardPage() {
         s.paidTotal += Number(a.deposit_amount ?? 0);
       } else if (key === "refund") {
         s.refundCount++;
+      } else if (key === "transfer_reported") {
+        s.transferReportedCount++;
+        s.pendingCount++;
       } else if (key === "pending") {
         s.pendingCount++;
       } else {
@@ -346,6 +393,11 @@ export function DashboardPage() {
   const filters = [
     { id: "all", label: "Todos", count: stats.total },
     { id: "paid", label: "Seña paga", count: stats.paidCount },
+    {
+      id: "transfer_reported",
+      label: "Por confirmar",
+      count: stats.transferReportedCount,
+    },
     { id: "pending", label: "Pendiente", count: stats.pendingCount },
     { id: "refund", label: "Devolver", count: stats.refundCount },
     { id: "none", label: "Sin seña", count: stats.noneCount },
@@ -362,15 +414,11 @@ export function DashboardPage() {
   // Por puesto: ordenados y con estado temporal (solo hoy): pasado / en curso / próximo.
   const columns = useMemo(
     () =>
-      stations.map((station) => {
-        const list = visible.filter((a) => a.station_id === station.id);
-        const nextId = isToday
-          ? list.find((a) => timeToMinutes(a.start_time) > clock.minutes)?.id
-          : null;
-
-        return { station, list, nextId };
-      }),
-    [stations, visible, isToday, clock.minutes]
+      stations.map((station) => ({
+        station,
+        list: visible.filter((a) => a.station_id === station.id),
+      })),
+    [stations, visible]
   );
 
   const publicUrl = tenant ? `${window.location.origin}/${tenant.slug}` : "";
@@ -510,11 +558,59 @@ export function DashboardPage() {
   async function runConfirm() {
     if (!confirm) return;
 
+    if (confirm.kind === "reschedule-wa") {
+      if (confirm.url) window.open(confirm.url, "_blank", "noopener,noreferrer");
+      setConfirm(null);
+      return;
+    }
+
     setConfirming(true);
 
     try {
       if (confirm.kind === "emails") {
         await sendEmailReminders();
+      } else if (confirm.kind === "cancel-day") {
+        const reason = String(cancelReasonRef.current?.value ?? "")
+          .trim()
+          .slice(0, 500);
+        const cancelled = await cancelDayAppointments(confirm.date);
+        const withEmail = cancelled.filter((a) => a.client_email);
+        let mailed = 0;
+        let mailFailed = 0;
+        if (withEmail.length > 0) {
+          const results = await Promise.allSettled(
+            withEmail.map((app) =>
+              supabase.functions.invoke("send-appointment-email", {
+                body: {
+                  appointmentId: app.id,
+                  type: "cancellation",
+                  reason: reason || undefined,
+                },
+              })
+            )
+          );
+          for (const r of results) {
+            if (r.status === "fulfilled" && !r.value.error && !r.value.data?.error) mailed++;
+            else mailFailed++;
+          }
+        }
+        const n = cancelled.length;
+        toast.success(
+          n === 1 ? "Se canceló 1 turno del día." : `Se cancelaron ${n} turnos del día.`
+        );
+        if (withEmail.length > 0) {
+          if (mailFailed === 0) {
+            toast.success(
+              mailed === 1
+                ? "Se avisó al cliente por email."
+                : `Se avisó a ${mailed} clientes por email.`
+            );
+          } else if (mailed === 0) {
+            toast.error("No se pudieron enviar los emails de cancelación.");
+          } else {
+            toast.error(`${mailFailed} email(s) no se pudieron enviar.`);
+          }
+        }
       } else if (confirm.kind === "cancel") {
         const app = confirm.app;
         const reason = String(cancelReasonRef.current?.value ?? "")
@@ -552,8 +648,44 @@ export function DashboardPage() {
         toast.success("Devolución marcada como hecha.");
       } else {
         setMarkingPaidId(confirm.app.id);
-        await markDepositPaid(confirm.app.id);
-        toast.success("Seña marcada como paga.");
+        const app = confirm.app;
+        await markDepositPaid(app.id);
+
+        let emailOk = false;
+        if (app.client_email) {
+          const { data: mailData, error: mailErr } = await supabase.functions.invoke(
+            "send-appointment-email",
+            { body: { appointmentId: app.id, type: "confirmation" } }
+          );
+          emailOk = !mailErr && !mailData?.error && mailData?.skipped !== "no_email";
+        }
+
+        const waText = `Hola ${app.client_name || ""}! Confirmamos que recibimos tu seña${
+          Number(app.deposit_amount) > 0
+            ? ` de ${Number(app.deposit_amount).toLocaleString("es-AR", {
+                style: "currency",
+                currency: "ARS",
+                maximumFractionDigits: 0,
+              })}`
+            : ""
+        }. Tu turno el ${app.date} a las ${String(app.start_time || "").slice(0, 5)} hs quedó confirmado. ¡Te esperamos!`;
+        const wa = whatsappUrl(app.client_phone, waText);
+
+        if (emailOk && wa) {
+          toast.success("Seña confirmada. Email enviado. Abrí WhatsApp para avisar también.");
+          window.open(wa, "_blank", "noopener,noreferrer");
+        } else if (emailOk) {
+          toast.success("Seña confirmada. Se avisó al cliente por email.");
+        } else if (wa) {
+          toast.success(
+            app.client_email
+              ? "Seña confirmada. No se pudo enviar el email; abrí WhatsApp para avisar."
+              : "Seña confirmada. Abrí WhatsApp para avisar al cliente."
+          );
+          window.open(wa, "_blank", "noopener,noreferrer");
+        } else {
+          toast.success("Seña marcada como paga.");
+        }
       }
 
       setConfirm(null);
@@ -584,10 +716,105 @@ export function DashboardPage() {
 
   const handleMarkPaid = useCallback((app) => setConfirm({ kind: "paid", app }), []);
   const handleMarkRefund = useCallback((app) => setConfirm({ kind: "refund", app }), []);
+
+  const handleSelectPendingTransfer = useCallback((app) => {
+    setPendingTransfersOpen(false);
+    setMobileMenuOpen(false);
+    if (app?.date) {
+      setSelectedDate(app.date);
+      setViewMode("stations");
+      setFilter("transfer_reported");
+    }
+    setDetailApp(app);
+  }, []);
+
+  const handleConfirmPendingTransfer = useCallback((app) => {
+    setPendingTransfersOpen(false);
+    setMobileMenuOpen(false);
+    setConfirm({ kind: "paid", app });
+  }, []);
   const handleCancelApp = useCallback((app) => {
     setConfirm({ kind: "cancel", app });
   }, []);
+  const handleCancelDay = useCallback(() => {
+    setConfirm({ kind: "cancel-day", date: selectedDate, count: dayAppointments.length });
+  }, [selectedDate, dayAppointments.length]);
   const handleCloseDetail = useCallback(() => setDetailApp(null), []);
+  const handleOpenReschedule = useCallback((app) => {
+    setRescheduleApp(app);
+  }, []);
+  const handleCloseReschedule = useCallback(() => setRescheduleApp(null), []);
+  const handleSaveReschedule = useCallback(
+    async ({ appointmentId, station_id, date, start_time }) => {
+      const previous = rescheduleApp;
+      const data = await rescheduleAppointment({
+        appointmentId,
+        station_id,
+        date,
+        start_time,
+      });
+      setRescheduleApp(null);
+      if (data?.date) setSelectedDate(data.date);
+
+      const start = String(data?.start_time || start_time).slice(0, 5);
+      const stationName =
+        stations.find((s) => s.id === (data?.station_id || station_id))?.name ??
+        "puesto";
+
+      let emailOk = false;
+      if (previous?.client_email) {
+        try {
+          const { data: mailData, error: mailErr } = await supabase.functions.invoke(
+            "send-appointment-email",
+            { body: { appointmentId, type: "reschedule" } }
+          );
+          emailOk = !mailErr && !mailData?.error && mailData?.skipped !== "no_email";
+        } catch {
+          emailOk = false;
+        }
+      }
+
+      toast.success(
+        emailOk
+          ? `Turno reprogramado a ${formatDisplayDate(data.date)} · ${start} hs. Se avisó por email.`
+          : `Turno reprogramado a ${formatDisplayDate(data.date)} · ${start} hs.`
+      );
+      if (previous?.client_email && !emailOk) {
+        toast.error("No se pudo enviar el email del cambio de horario.");
+      }
+
+      const phone = previous?.client_phone;
+      const canWa =
+        phone && phone !== "Sin teléfono" && Boolean(whatsappUrl(phone, "x"));
+      if (canWa && tenant?.business_name) {
+        const day =
+          data.date === tomorrowIso
+            ? "mañana"
+            : data.date === todayIso
+              ? "hoy"
+              : `el ${formatDisplayDate(data.date)}`;
+        const text = `Hola ${previous.client_name}! Reprogramamos tu turno en *${tenant.business_name}* para ${day} a las *${start} hs* (${previous.services?.name ?? "tu servicio"} - ${stationName}). ¡Te esperamos!`;
+        const url = whatsappUrl(phone, text);
+        if (url) {
+          setConfirm({
+            kind: "reschedule-wa",
+            app: previous,
+            url,
+            summary: `${formatDisplayDate(data.date)} · ${start} hs`,
+          });
+        }
+      }
+    },
+    [
+      rescheduleApp,
+      rescheduleAppointment,
+      stations,
+      tenant,
+      toast,
+      tomorrowIso,
+      todayIso,
+    ]
+  );
   const handleCloseBookingModal = useCallback(() => {
     setModal({ open: false, stationId: "", date: null, time: "10:00" });
   }, []);
@@ -604,18 +831,13 @@ export function DashboardPage() {
     });
   }, []);
   const handleAddStation = useCallback(
-    (id) => openBookingModal({ stationId: id, date: selectedDate }),
+    (id, time) =>
+      openBookingModal({
+        stationId: id,
+        date: selectedDate,
+        ...(time ? { time } : {}),
+      }),
     [openBookingModal, selectedDate]
-  );
-
-  const stateOf = useCallback(
-    (nextId) => (app) => {
-      if (!isToday) return "later";
-      if (timeToMinutes(app.end_time) <= clock.minutes) return "past";
-      if (timeToMinutes(app.start_time) <= clock.minutes) return "now";
-      return app.id === nextId ? "next" : "later";
-    },
-    [isToday, clock.minutes]
   );
 
   if (loading) {
@@ -666,17 +888,17 @@ export function DashboardPage() {
         className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-72 bg-gradient-to-b from-accent/10 via-accent/5 to-transparent"
       />
 
-      <header className="sticky top-0 z-30 border-b border-line/80 bg-bg/85 shadow-sm shadow-black/[0.02] backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
+      <header className="safe-top sticky top-0 z-30 border-b border-line/80 bg-bg/85 shadow-sm shadow-black/[0.02] backdrop-blur-xl">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3 lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-accent text-accent-fg shadow-md shadow-accent/20 sm:flex">
               <CalendarDays className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-extrabold tracking-tight sm:text-lg">
+              <h1 className="truncate text-sm font-extrabold tracking-tight sm:text-lg">
                 {tenant.business_name}
               </h1>
-              <p className="flex items-center gap-1.5 text-[11px] font-medium text-muted sm:text-xs">
+              <p className="hidden items-center gap-1.5 text-[11px] font-medium text-muted sm:flex sm:text-xs">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-ok" />
                 Panel de administración
                 <span className="text-line">·</span>
@@ -685,161 +907,331 @@ export function DashboardPage() {
             </div>
           </div>
 
-          <nav aria-label="Acciones" className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <nav aria-label="Acciones" className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => openBookingModal({ date: selectedDate })}
-              className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-accent-fg shadow-md shadow-accent/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:px-4 sm:text-sm"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-accent-fg shadow-md shadow-accent/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:gap-2 sm:px-4 sm:text-sm"
             >
               <Plus className="h-4 w-4" aria-hidden />
-              <span>Nuevo turno</span>
+              <span className="sm:hidden">Nuevo</span>
+              <span className="hidden sm:inline">Nuevo turno</span>
             </button>
 
-            <a
-              href={publicUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={headerBtn}
-              title="Ver agenda pública"
-            >
-              <ExternalLink className="h-4 w-4 text-accent-text" aria-hidden />
-              <span className="hidden lg:inline">Agenda pública</span>
-            </a>
+            <PendingTransfersMenu
+              items={pendingTransferConfirmations}
+              open={pendingTransfersOpen}
+              onToggle={() => {
+                setPendingTransfersOpen((o) => !o);
+                setNotifyMenuOpen(false);
+                setMobileMenuOpen(false);
+              }}
+              onClose={() => setPendingTransfersOpen(false)}
+              onSelect={handleSelectPendingTransfer}
+              onConfirm={handleConfirmPendingTransfer}
+              markingPaidId={markingPaidId}
+            />
 
-            <button
-              type="button"
-              onClick={handleCopyLink}
-              className={headerBtn}
-              title="Copiar link para clientes"
-            >
-              {copied ? (
-                <Check className="h-4 w-4 text-ok" aria-hidden />
-              ) : (
-                <Copy className="h-4 w-4 text-accent-text" aria-hidden />
-              )}
-              <span className="hidden lg:inline">{copied ? "Copiado" : "Copiar link"}</span>
-            </button>
-
-            <Link to="/admin/analytics" className={headerBtn} title="Analytics">
-              <BarChart3 className="h-4 w-4 text-accent-text" aria-hidden />
-              <span className="hidden lg:inline">Analytics</span>
-            </Link>
-
-            <Link to="/admin/settings" className={headerBtn} title="Configuración">
-              <Settings className="h-4 w-4 text-accent-text" aria-hidden />
-              <span className="hidden lg:inline">Configuración</span>
-            </Link>
-
-            <div className="relative" ref={notifyMenuRef}>
+            {/* Acciones secundarias: menú en móvil */}
+            <div className="relative md:hidden" ref={mobileMenuRef}>
               <button
                 type="button"
-                onClick={() => setNotifyMenuOpen((o) => !o)}
-                className={headerBtn}
-                aria-expanded={notifyMenuOpen}
-                aria-haspopup="true"
-                title="Configurar avisos de turnos nuevos"
+                onClick={() => {
+                  setMobileMenuOpen((o) => !o);
+                  setNotifyMenuOpen(false);
+                  setPendingTransfersOpen(false);
+                }}
+                className={`relative ${headerBtn}`}
+                aria-expanded={mobileMenuOpen}
+                aria-label={mobileMenuOpen ? "Cerrar menú" : "Abrir menú"}
               >
-                {notifyPrefs.toasts || notifyPrefs.sound || notifyPrefs.browser ? (
-                  <Bell className="h-4 w-4 text-accent-text" aria-hidden />
-                ) : (
-                  <BellOff className="h-4 w-4 text-muted" aria-hidden />
+                {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+                {!mobileMenuOpen && pendingTransferConfirmations.length > 0 && (
+                  <span className="absolute -right-1 -top-1 inline-flex min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-extrabold text-accent-fg">
+                    {pendingTransferConfirmations.length > 9
+                      ? "9+"
+                      : pendingTransferConfirmations.length}
+                  </span>
                 )}
-                <span className="hidden lg:inline">Avisos</span>
               </button>
 
-              {notifyMenuOpen && (
+              {mobileMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-line bg-surface p-3 shadow-xl"
+                  className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+3.5rem)] z-50 max-h-[min(70dvh,28rem)] overflow-y-auto rounded-2xl border border-line bg-surface p-2 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-72"
                 >
-                  <p className="px-1 pb-2 text-xs font-bold uppercase tracking-wide text-muted">
-                    Avisos de turnos nuevos
-                  </p>
-                  <div className="space-y-1">
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-fg">En pantalla</span>
-                        <span className="block text-[11px] text-muted">Mensaje al agendar o pagar seña</span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[var(--accent)]"
-                        checked={notifyPrefs.toasts}
-                        onChange={(e) => updateNotifyPrefs({ toasts: e.target.checked })}
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-fg">Sonido</span>
-                        <span className="block text-[11px] text-muted">Alerta tipo pedido al local</span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[var(--accent)]"
-                        checked={notifyPrefs.sound}
-                        onChange={(e) => {
-                          const on = e.target.checked;
-                          updateNotifyPrefs({ sound: on });
-                          if (on) playNotifyChime("created");
-                        }}
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-fg">Navegador</span>
-                        <span className="block text-[11px] text-muted">Aunque estés en otra pestaña</span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        className="h-4 w-4 accent-[var(--accent)]"
-                        checked={notifyPrefs.browser}
-                        disabled={typeof Notification === "undefined"}
-                        onChange={(e) => toggleBrowserNotify(e.target.checked)}
-                      />
-                    </label>
-                  </div>
+                  <a
+                    href={publicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <ExternalLink className="h-4 w-4 text-accent-text" />
+                    Agenda pública
+                  </a>
                   <button
                     type="button"
-                    className="mt-2 w-full rounded-xl border border-line px-3 py-2 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-fg"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
                     onClick={() => {
-                      updateNotifyPrefs({ toasts: false, sound: false, browser: false });
-                      toast.info("Avisos desactivados en este dispositivo.");
+                      handleCopyLink();
+                      setMobileMenuOpen(false);
                     }}
                   >
-                    Desactivar todo
+                    {copied ? <Check className="h-4 w-4 text-ok" /> : <Copy className="h-4 w-4 text-accent-text" />}
+                    {copied ? "Link copiado" : "Copiar link"}
+                  </button>
+                  <Link
+                    to="/admin/analytics"
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <BarChart3 className="h-4 w-4 text-accent-text" />
+                    Analytics
+                  </Link>
+                  <Link
+                    to="/admin/settings"
+                    className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <Settings className="h-4 w-4 text-accent-text" />
+                    Configuración
+                  </Link>
+                  <div className="my-1 border-t border-line" />
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setPendingTransfersOpen(true);
+                    }}
+                  >
+                    <Banknote className="h-4 w-4 text-accent-text" />
+                    <span className="flex-1 text-left">Señas por confirmar</span>
+                    {pendingTransferConfirmations.length > 0 && (
+                      <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-extrabold tabular-nums text-accent-fg">
+                        {pendingTransferConfirmations.length}
+                      </span>
+                    )}
+                  </button>
+                  <div className="my-1 border-t border-line" />
+                  <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wide text-muted">
+                    Avisos de turnos nuevos
+                  </p>
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 hover:bg-surface-2">
+                    <span className="text-sm font-semibold">En pantalla</span>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={notifyPrefs.toasts}
+                      onChange={(e) => updateNotifyPrefs({ toasts: e.target.checked })}
+                    />
+                  </label>
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 hover:bg-surface-2">
+                    <span className="text-sm font-semibold">Sonido</span>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={notifyPrefs.sound}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        updateNotifyPrefs({ sound: on });
+                        if (on) playNotifyChime("created");
+                      }}
+                    />
+                  </label>
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 hover:bg-surface-2">
+                    <span className="text-sm font-semibold">Navegador</span>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 accent-[var(--accent)]"
+                      checked={notifyPrefs.browser}
+                      disabled={typeof Notification === "undefined"}
+                      onChange={(e) => toggleBrowserNotify(e.target.checked)}
+                    />
+                  </label>
+                  <div className="my-1 border-t border-line" />
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-fg hover:bg-surface-2"
+                    onClick={() => {
+                      toggle();
+                      setMobileMenuOpen(false);
+                    }}
+                  >
+                    {theme === "dark" ? (
+                      <Sun className="h-4 w-4 text-accent-text" />
+                    ) : (
+                      <Moon className="h-4 w-4 text-accent-text" />
+                    )}
+                    {theme === "dark" ? "Modo claro" : "Modo oscuro"}
+                  </button>
+                  <button
+                    type="button"
+                    className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-bad hover:bg-bad-soft"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      handleLogout();
+                    }}
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Cerrar sesión
                   </button>
                 </div>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={toggle}
-              className={headerBtn}
-              aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
-              title={theme === "dark" ? "Modo claro" : "Modo oscuro"}
-            >
-              {theme === "dark" ? (
-                <Sun className="h-4 w-4 text-accent-text" />
-              ) : (
-                <Moon className="h-4 w-4 text-accent-text" />
-              )}
-            </button>
+            {/* Acciones secundarias: barra en desktop */}
+            <div className="hidden items-center gap-2 md:flex">
+              <a
+                href={publicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={headerBtn}
+                title="Ver agenda pública"
+              >
+                <ExternalLink className="h-4 w-4 text-accent-text" aria-hidden />
+                <span className="hidden lg:inline">Agenda pública</span>
+              </a>
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              aria-label="Cerrar sesión"
-              title="Cerrar sesión"
-              className="inline-flex min-h-10 items-center justify-center rounded-xl border border-line/80 bg-surface/80 px-3 text-muted shadow-sm transition-all hover:border-bad/50 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/50"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className={headerBtn}
+                title="Copiar link para clientes"
+              >
+                {copied ? (
+                  <Check className="h-4 w-4 text-ok" aria-hidden />
+                ) : (
+                  <Copy className="h-4 w-4 text-accent-text" aria-hidden />
+                )}
+                <span className="hidden lg:inline">{copied ? "Copiado" : "Copiar link"}</span>
+              </button>
+
+              <Link to="/admin/analytics" className={headerBtn} title="Analytics">
+                <BarChart3 className="h-4 w-4 text-accent-text" aria-hidden />
+                <span className="hidden lg:inline">Analytics</span>
+              </Link>
+
+              <Link to="/admin/settings" className={headerBtn} title="Configuración">
+                <Settings className="h-4 w-4 text-accent-text" aria-hidden />
+                <span className="hidden lg:inline">Configuración</span>
+              </Link>
+
+              <div className="relative" ref={notifyMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifyMenuOpen((o) => !o);
+                    setPendingTransfersOpen(false);
+                  }}
+                  className={headerBtn}
+                  aria-expanded={notifyMenuOpen}
+                  aria-haspopup="true"
+                  title="Configurar avisos de turnos nuevos"
+                >
+                  {notifyPrefs.toasts || notifyPrefs.sound || notifyPrefs.browser ? (
+                    <Bell className="h-4 w-4 text-accent-text" aria-hidden />
+                  ) : (
+                    <BellOff className="h-4 w-4 text-muted" aria-hidden />
+                  )}
+                  <span className="hidden lg:inline">Avisos</span>
+                </button>
+
+                {notifyMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-line bg-surface p-3 shadow-xl"
+                  >
+                    <p className="px-1 pb-2 text-xs font-bold uppercase tracking-wide text-muted">
+                      Avisos de turnos nuevos
+                    </p>
+                    <div className="space-y-1">
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-fg">En pantalla</span>
+                          <span className="block text-[11px] text-muted">Mensaje al agendar o pagar seña</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-[var(--accent)]"
+                          checked={notifyPrefs.toasts}
+                          onChange={(e) => updateNotifyPrefs({ toasts: e.target.checked })}
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-fg">Sonido</span>
+                          <span className="block text-[11px] text-muted">Alerta tipo pedido al local</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-[var(--accent)]"
+                          checked={notifyPrefs.sound}
+                          onChange={(e) => {
+                            const on = e.target.checked;
+                            updateNotifyPrefs({ sound: on });
+                            if (on) playNotifyChime("created");
+                          }}
+                        />
+                      </label>
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-2.5 py-2.5 hover:bg-surface-2">
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-fg">Navegador</span>
+                          <span className="block text-[11px] text-muted">Aunque estés en otra pestaña</span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 accent-[var(--accent)]"
+                          checked={notifyPrefs.browser}
+                          disabled={typeof Notification === "undefined"}
+                          onChange={(e) => toggleBrowserNotify(e.target.checked)}
+                        />
+                      </label>
+                    </div>
+                    <button
+                      type="button"
+                      className="mt-2 w-full rounded-xl border border-line px-3 py-2 text-xs font-semibold text-muted transition hover:bg-surface-2 hover:text-fg"
+                      onClick={() => {
+                        updateNotifyPrefs({ toasts: false, sound: false, browser: false });
+                        toast.info("Avisos desactivados en este dispositivo.");
+                      }}
+                    >
+                      Desactivar todo
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={toggle}
+                className={headerBtn}
+                aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"}
+                title={theme === "dark" ? "Modo claro" : "Modo oscuro"}
+              >
+                {theme === "dark" ? (
+                  <Sun className="h-4 w-4 text-accent-text" />
+                ) : (
+                  <Moon className="h-4 w-4 text-accent-text" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Cerrar sesión"
+                title="Cerrar sesión"
+                className="inline-flex min-h-10 items-center justify-center rounded-xl border border-line/80 bg-surface/80 px-3 text-muted shadow-sm transition-all hover:border-bad/50 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/50"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
           </nav>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1600px] space-y-6 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+      <main className="relative z-10 mx-auto max-w-[1600px] space-y-4 px-3 py-4 sm:space-y-6 sm:px-6 sm:py-7 lg:px-8">
         <OnboardingChecklist
           tenant={tenant}
           servicesCount={services.length}
@@ -906,6 +1298,9 @@ export function DashboardPage() {
               filters={viewMode === "stations" ? filters : undefined}
               activeFilter={filter}
               onFilter={setFilter}
+              dayCount={dayAppointments.length}
+              onCancelDay={handleCancelDay}
+              onOpenSettings={() => setCalendarSettingsOpen(true)}
             />
           </section>
         )}
@@ -917,7 +1312,10 @@ export function DashboardPage() {
             appointments={appointments}
             stations={stations}
             schedules={schedules}
+            scheduleBlocks={scheduleBlocks}
             loading={loadingAppointments}
+            nowMinutes={isToday ? clock.minutes : null}
+            calendarPrefs={calendarPrefs}
             onShiftDay={(delta) =>
               setSelectedDate((cur) => shiftISODate(cur, delta))
             }
@@ -938,6 +1336,7 @@ export function DashboardPage() {
             stations={stations}
             schedules={schedules}
             loading={loadingAppointments}
+            calendarPrefs={calendarPrefs}
             onSelectDate={setSelectedDate}
             onShiftWeek={(delta) =>
               setSelectedDate((cur) => shiftWeekFromDate(cur, delta))
@@ -970,10 +1369,11 @@ export function DashboardPage() {
             <div className="flex flex-wrap items-end justify-between gap-3 px-1">
               <div>
                 <h3 className="text-base font-extrabold tracking-tight sm:text-lg">
-                  Agenda por puesto
+                  Calendario por puesto
                 </h3>
                 <p className="mt-1 text-xs text-muted sm:text-sm">
-                  Organizá y gestioná los turnos de cada puesto de atención
+                  Cada puesto muestra la agenda del día. Tocá un hueco para agendar o un
+                  turno para ver el detalle.
                 </p>
               </div>
               {stations.length > 0 && (
@@ -1003,27 +1403,26 @@ export function DashboardPage() {
                 </Link>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {columns.map(({ station, list, nextId }) => (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+                {columns.map(({ station, list }) => (
                   <StationColumn
                     key={station.id}
                     station={station}
                     appointments={list}
+                    selectedDate={selectedDate}
+                    schedules={schedules}
+                    scheduleBlocks={scheduleBlocks}
+                    isToday={isToday}
+                    nowMinutes={isToday ? clock.minutes : null}
+                    calendarPrefs={calendarPrefs}
                     emptyLabel={
                       filter === "all"
                         ? "Sin turnos para este día"
                         : "Sin turnos con este filtro"
                     }
-                    appointmentState={stateOf(nextId)}
-                    markingPaidId={markingPaidId}
-                    emailSendingId={emailSendingId}
                     onAdd={handleAddStation}
                     onRename={handleRename}
-                    onRemind={handleRemind}
-                    onEmailRemind={handleEmailRemind}
-                    onMarkPaid={handleMarkPaid}
-                    onMarkRefund={handleMarkRefund}
-                    onCancel={handleCancelApp}
+                    onAppointmentClick={(app) => setDetailApp(app)}
                   />
                 ))}
               </div>
@@ -1098,6 +1497,7 @@ export function DashboardPage() {
         date={modal.date || selectedDate}
         stations={stations}
         services={services}
+        clientFields={clientFields}
         defaultStationId={modal.stationId}
         defaultTime={modal.time || "10:00"}
         onClose={handleCloseBookingModal}
@@ -1110,6 +1510,7 @@ export function DashboardPage() {
         stationName={
           stations.find((s) => s.id === detailApp?.station_id)?.name ?? ""
         }
+        clientFields={clientFields}
         markingPaid={markingPaidId === detailApp?.id}
         emailSending={emailSendingId === detailApp?.id}
         onClose={handleCloseDetail}
@@ -1121,56 +1522,123 @@ export function DashboardPage() {
         onEmailRemind={handleEmailRemind}
         onMarkPaid={handleMarkPaid}
         onMarkRefund={handleMarkRefund}
+        onReschedule={handleOpenReschedule}
         onCancel={handleCancelApp}
+      />
+
+      <RescheduleModal
+        open={Boolean(rescheduleApp)}
+        appointment={rescheduleApp}
+        stations={stations}
+        schedules={schedules}
+        scheduleBlocks={scheduleBlocks}
+        appointments={appointments}
+        timeZone={tenant?.timezone || DEFAULT_TIMEZONE}
+        onClose={handleCloseReschedule}
+        onSave={handleSaveReschedule}
+      />
+
+      <CalendarSettingsModal
+        open={calendarSettingsOpen}
+        prefs={calendarPrefs}
+        onClose={() => setCalendarSettingsOpen(false)}
+        onSave={(next) => {
+          const defaults = getDefaultCalendarPrefs();
+          const isDefault = Object.keys(defaults).every(
+            (key) => next?.[key] === defaults[key]
+          );
+          setCalendarPrefs(
+            isDefault ? resetCalendarPrefs() : saveCalendarPrefs(next)
+          );
+          setCalendarSettingsOpen(false);
+          toast.success(
+            isDefault
+              ? "Calendario restablecido a los valores predeterminados."
+              : "Preferencias del calendario guardadas."
+          );
+        }}
       />
 
       <ConfirmDialog
         open={Boolean(confirm)}
         loading={confirming || sendingEmails}
-        danger={confirm?.kind === "cancel" || confirm?.kind === "refund"}
+        danger={
+          confirm?.kind === "cancel" ||
+          confirm?.kind === "cancel-day" ||
+          confirm?.kind === "refund"
+        }
         title={
           confirm?.kind === "emails"
             ? "¿Enviar emails de mañana?"
-            : confirm?.kind === "cancel"
-              ? "¿Cancelar este turno?"
-              : confirm?.kind === "refund"
-                ? "¿Marcar la seña como devuelta?"
-                : "¿Marcar la seña como paga?"
+            : confirm?.kind === "cancel-day"
+              ? "¿Cancelar todos los turnos del día?"
+              : confirm?.kind === "cancel"
+                ? "¿Cancelar este turno?"
+                : confirm?.kind === "refund"
+                  ? "¿Marcar la seña como devuelta?"
+                  : confirm?.kind === "reschedule-wa"
+                    ? "¿Avisar el cambio por WhatsApp?"
+                    : confirm?.app?.transfer_reported_at ||
+                        confirm?.app?.deposit_method === "alias"
+                      ? "¿Confirmar transferencia de seña?"
+                      : "¿Marcar la seña como paga?"
         }
         description={
           confirm?.kind === "emails"
             ? "Se enviará un recordatorio por email a los clientes con turno mañana que todavía no lo recibieron."
-            : confirm?.kind === "cancel"
-              ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}${
-                  confirm.app.client_email
-                    ? " · Se enviará un email al cliente."
-                    : " · Sin email: no se podrá avisar."
-                }`
-              : confirm
-                ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}`
-                : ""
+            : confirm?.kind === "cancel-day"
+              ? `Se van a cancelar ${confirm.count} ${
+                  confirm.count === 1 ? "turno" : "turnos"
+                } del ${formatLongDate(confirm.date)}. Los clientes con email recibirán un aviso.`
+              : confirm?.kind === "cancel"
+                ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}${
+                    confirm.app.client_email
+                      ? " · Se enviará un email al cliente."
+                      : " · Sin email: no se podrá avisar."
+                  }`
+                : confirm?.kind === "reschedule-wa"
+                  ? `${confirm.app.client_name} · nuevo horario ${confirm.summary}. Se abrirá WhatsApp con el mensaje listo.`
+                  : confirm?.kind === "paid"
+                    ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}${
+                        confirm.app.transfer_reference
+                          ? ` · Ref: ${confirm.app.transfer_reference}`
+                          : ""
+                      }${
+                        confirm.app.deposit_method === "alias"
+                          ? " · Se confirmará la transferencia y avisaremos al cliente por email/WhatsApp."
+                          : " · Se marcará la seña como paga."
+                      }`
+                    : confirm
+                      ? `${confirm.app.client_name} · ${confirm.app.start_time.slice(0, 5)} hs · ${confirm.app.services?.name ?? ""}`
+                      : ""
         }
         confirmLabel={
           confirm?.kind === "emails"
             ? "Sí, enviar emails"
-            : confirm?.kind === "cancel"
-              ? "Sí, cancelar turno"
-              : confirm?.kind === "refund"
-                ? "Sí, ya la devolví"
-                : "Sí, marcar paga"
+            : confirm?.kind === "cancel-day"
+              ? "Sí, cancelar todos"
+              : confirm?.kind === "cancel"
+                ? "Sí, cancelar turno"
+                : confirm?.kind === "refund"
+                  ? "Sí, ya la devolví"
+                  : confirm?.kind === "reschedule-wa"
+                    ? "Abrir WhatsApp"
+                    : confirm?.app?.deposit_method === "alias"
+                      ? "Sí, acredité la transferencia"
+                      : "Sí, marcar paga"
         }
-        cancelLabel="Volver"
+        cancelLabel={confirm?.kind === "reschedule-wa" ? "Ahora no" : "Volver"}
         onConfirm={runConfirm}
         onCancel={handleCloseConfirm}
       >
-        {confirm?.kind === "cancel" && (
+        {(confirm?.kind === "cancel" || confirm?.kind === "cancel-day") && (
           <div>
             <label htmlFor="cancel-reason" className="mb-1.5 block text-xs font-semibold text-fg">
               Motivo{" "}
               <span className="font-normal text-muted">(opcional, va en el email)</span>
             </label>
             <textarea
-              key={confirm.app.id}
+              key={confirm.kind === "cancel" ? confirm.app.id : `day-${confirm.date}`}
               id="cancel-reason"
               ref={cancelReasonRef}
               rows={3}

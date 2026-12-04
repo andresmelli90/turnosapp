@@ -13,16 +13,29 @@ function overlaps(startA, endA, startB, endB) {
 function isBlocking(appt, nowMs) {
   if (!appt || appt.status === "cancelled") return false;
   if (appt.status === "pending_payment" && appt.expires_at) {
+    // Cliente ya avisó transferencia: el local confirma; el slot sigue ocupado.
+    if (appt.transfer_reported_at) return true;
     const expiresMs = Date.parse(appt.expires_at);
     if (!Number.isNaN(expiresMs) && expiresMs <= nowMs) return false;
   }
   return true;
 }
 
-/** Horarios que aplican a una estación: los propios o, si no tiene, los generales del local. */
+/**
+ * Horarios de un puesto para un día.
+ * Si el puesto tiene cualquier horario propio, usa solo esos (días sin fila = cerrado).
+ * Si no tiene ninguno, hereda el horario general del local.
+ */
 export function schedulesForStation(schedules, stationId, dayOfWeek) {
-  const own = schedules.filter((s) => s.day_of_week === dayOfWeek && s.station_id === stationId);
-  return own.length > 0 ? own : schedules.filter((s) => s.day_of_week === dayOfWeek && s.station_id === null);
+  const hasCustom = schedules.some((s) => s.station_id === stationId);
+  if (hasCustom) {
+    return schedules.filter(
+      (s) => s.day_of_week === dayOfWeek && s.station_id === stationId
+    );
+  }
+  return schedules.filter(
+    (s) => s.day_of_week === dayOfWeek && s.station_id === null
+  );
 }
 
 /** Intervalos abiertos fusionados [{ start, end }] en minutos para un puesto/día. */
@@ -45,6 +58,83 @@ export function getStationOpenIntervals(schedules, stationId, dayOfWeek) {
     }
   }
   return merged;
+}
+
+/** Bloqueos que afectan un puesto en una fecha. */
+export function blocksForStationDate(blocks, dateStr, stationId) {
+  if (!dateStr || !blocks?.length) return [];
+  return blocks.filter(
+    (b) =>
+      dateStr >= b.start_date &&
+      dateStr <= b.end_date &&
+      (b.station_id == null || b.station_id === stationId)
+  );
+}
+
+/** Intervalos bloqueados en minutos para un puesto/fecha. */
+export function blockIntervalsForDate(
+  blocks,
+  dateStr,
+  stationId,
+  rangeStart = 0,
+  rangeEnd = 24 * 60
+) {
+  const list = [];
+  for (const b of blocksForStationDate(blocks, dateStr, stationId)) {
+    const allDay = b.start_time == null || b.end_time == null;
+    const start = allDay ? rangeStart : timeToMinutes(b.start_time);
+    const end = allDay ? rangeEnd : timeToMinutes(b.end_time);
+    if (!(end > start)) continue;
+    const clippedStart = Math.max(start, rangeStart);
+    const clippedEnd = Math.min(end, rangeEnd);
+    if (clippedEnd > clippedStart) {
+      list.push({
+        start: clippedStart,
+        end: clippedEnd,
+        title: b.title || "Cerrado",
+        id: b.id,
+      });
+    }
+  }
+  return list.sort((a, b) => a.start - b.start);
+}
+
+/** Resta intervalos bloqueados de los abiertos. */
+export function subtractIntervals(openIntervals, blockedIntervals) {
+  let result = (openIntervals ?? []).map((o) => ({ start: o.start, end: o.end }));
+  for (const block of blockedIntervals ?? []) {
+    const next = [];
+    for (const open of result) {
+      if (!overlaps(open.start, open.end, block.start, block.end)) {
+        next.push(open);
+        continue;
+      }
+      if (block.start > open.start) {
+        next.push({ start: open.start, end: Math.min(block.start, open.end) });
+      }
+      if (block.end < open.end) {
+        next.push({ start: Math.max(block.end, open.start), end: open.end });
+      }
+    }
+    result = next.filter((i) => i.end > i.start);
+  }
+  return result;
+}
+
+/** Horario efectivo = semanal menos feriados/bloqueos del día. */
+export function getEffectiveOpenIntervals(
+  schedules,
+  blocks,
+  stationId,
+  dayOfWeek,
+  dateStr
+) {
+  const open = getStationOpenIntervals(schedules, stationId, dayOfWeek);
+  if (!open.length) return [];
+  const rangeStart = open[0].start;
+  const rangeEnd = open[open.length - 1].end;
+  const blocked = blockIntervalsForDate(blocks, dateStr, stationId, rangeStart, rangeEnd);
+  return subtractIntervals(open, blocked);
 }
 
 /** Franjas cerradas dentro de [rangeStart, rangeEnd] (minutos). */
@@ -70,9 +160,14 @@ export function isMinuteWithinOpenIntervals(openIntervals, minute) {
 }
 
 /** Índice de turnos por fecha+estación: evita filtrar toda la lista por cada slot. */
-export function indexAppointments(appointments, nowMs = Date.now()) {
+export function indexAppointments(
+  appointments,
+  nowMs = Date.now(),
+  excludeAppointmentId = null
+) {
   const map = new Map();
   for (const a of appointments) {
+    if (excludeAppointmentId && a.id === excludeAppointmentId) continue;
     if (!isBlocking(a, nowMs)) continue;
     const key = `${a.date}|${a.station_id}`;
     if (!map.has(key)) map.set(key, []);
@@ -86,9 +181,11 @@ export function getAvailableSlots({
   durationMinutes,
   stations = [],
   schedules = [],
+  blocks = [],
   appointments = [],
   appointmentIndex = null,
   selectedStationId = null,
+  excludeAppointmentId = null,
   stepMinutes = 15,
   timeZone = DEFAULT_TIMEZONE,
 }) {
@@ -107,17 +204,27 @@ export function getAvailableSlots({
   const isToday = dateStr === now.dateStr;
   if (dateStr < now.dateStr) return [];
 
-  const index = appointmentIndex ?? indexAppointments(appointments, nowMs);
+  const index =
+    appointmentIndex ??
+    indexAppointments(appointments, nowMs, excludeAppointmentId);
   const result = new Set();
 
   for (const station of candidates) {
     const busy = index.get(`${dateStr}|${station.id}`) ?? [];
+    const openIntervals = getEffectiveOpenIntervals(
+      schedules,
+      blocks,
+      station.id,
+      dayOfWeek,
+      dateStr
+    );
 
-    for (const block of schedulesForStation(schedules, station.id, dayOfWeek)) {
-      const workStart = timeToMinutes(block.start_time);
-      const workEnd = timeToMinutes(block.end_time);
-
-      for (let start = workStart; start + durationMinutes <= workEnd; start += stepMinutes) {
+    for (const interval of openIntervals) {
+      for (
+        let start = interval.start;
+        start + durationMinutes <= interval.end;
+        start += stepMinutes
+      ) {
         if (isToday && start < now.minutes + MIN_LEAD_MINUTES) continue;
         const end = start + durationMinutes;
         if (!busy.some((b) => overlaps(start, end, b.start, b.end))) {

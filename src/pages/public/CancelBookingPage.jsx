@@ -101,8 +101,8 @@ export function CancelBookingPage() {
               .filter(Boolean)
               .map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 px-4 py-3">
-                  <dt className="text-muted">{k}</dt>
-                  <dd className="text-right font-semibold">{v}</dd>
+                  <dt className="shrink-0 text-muted">{k}</dt>
+                  <dd className="min-w-0 truncate text-right font-semibold">{v}</dd>
                 </div>
               ))}
           </dl>
