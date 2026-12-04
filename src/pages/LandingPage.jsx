@@ -122,6 +122,12 @@ export function LandingPage() {
           </p>
           <div className="flex items-center gap-1 sm:gap-2">
             <Link
+              to="/negocios"
+              className="inline-flex min-h-10 items-center rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:text-fg"
+            >
+              Buscar local
+            </Link>
+            <Link
               to="/login"
               className="inline-flex min-h-10 items-center rounded-xl px-3 py-2 text-sm font-semibold text-muted transition hover:text-fg"
             >
@@ -156,6 +162,12 @@ export function LandingPage() {
               >
                 Empezar gratis
                 <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+              <Link
+                to="/negocios"
+                className="inline-flex items-center gap-1.5 rounded-2xl border border-[#d9d4c8] bg-white/70 px-5 py-3.5 text-sm font-bold text-fg transition hover:border-accent/50"
+              >
+                Buscar un local
               </Link>
               <a
                 href="#flujo"

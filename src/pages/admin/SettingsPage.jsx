@@ -26,6 +26,12 @@ import { updateStationName } from "../../lib/stations";
 import { Spinner } from "../../components/ui/Skeleton";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { useToast } from "../../components/ui/Toast";
+import { AR_PROVINCES } from "../../lib/argentinaLocations";
+import {
+  BUSINESS_CATEGORIES,
+  normalizeCategories,
+} from "../../lib/businessCategories";
+import { AddressAutocomplete } from "../../components/admin/AddressAutocomplete";
 
 const INPUT_CLASS =
   "w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15";
@@ -43,6 +49,8 @@ const RESERVED_SLUGS = [
   "staff",
   "pago",
   "confirmacion",
+  "gestionar",
+  "negocios",
 ];
 
 const TIMEZONE_OPTIONS = [
@@ -129,6 +137,10 @@ export function SettingsPage() {
   const [timezone, setTimezone] = useState("America/Argentina/Buenos_Aires");
   const [bookingWindowDays, setBookingWindowDays] = useState(14);
   const [address, setAddress] = useState("");
+  const [province, setProvince] = useState("");
+  const [city, setCity] = useState("");
+  const [lat, setLat] = useState(null);
+  const [lng, setLng] = useState(null);
   const [logoUrl, setLogoUrl] = useState("");
   const [notifyEmail, setNotifyEmail] = useState("");
   const [askClientEmail, setAskClientEmail] = useState(true);
@@ -143,6 +155,8 @@ export function SettingsPage() {
   const [transferHolderName, setTransferHolderName] = useState("");
   const [transferCuit, setTransferCuit] = useState("");
   const [transferNotes, setTransferNotes] = useState("");
+  const [listedInDirectory, setListedInDirectory] = useState(false);
+  const [categories, setCategories] = useState([]);
   const [savingTenant, setSavingTenant] = useState(false);
   const [tenantSavedMsg, setTenantSavedMsg] = useState(false);
   const [mpConnecting, setMpConnecting] = useState(false);
@@ -270,6 +284,14 @@ export function SettingsPage() {
         setTimezone(tenantData.timezone || "America/Argentina/Buenos_Aires");
         setBookingWindowDays(Number(tenantData.booking_window_days) || 14);
         setAddress(tenantData.address ?? "");
+        setProvince(tenantData.province ?? "");
+        setCity(tenantData.city ?? "");
+        setLat(
+          Number.isFinite(Number(tenantData.lat)) ? Number(tenantData.lat) : null
+        );
+        setLng(
+          Number.isFinite(Number(tenantData.lng)) ? Number(tenantData.lng) : null
+        );
         setLogoUrl(tenantData.logo_url ?? "");
         setNotifyEmail(tenantData.notify_email ?? "");
         setAskClientEmail(tenantData.ask_client_email !== false);
@@ -286,6 +308,8 @@ export function SettingsPage() {
         setTransferHolderName(tenantData.transfer_holder_name ?? "");
         setTransferCuit(tenantData.transfer_cuit ?? "");
         setTransferNotes(tenantData.transfer_notes ?? "");
+        setListedInDirectory(Boolean(tenantData.listed_in_directory));
+        setCategories(normalizeCategories(tenantData.categories));
 
         setStations(stRes.data ?? []);
         setServices(srvRes.data ?? []);
@@ -423,6 +447,10 @@ export function SettingsPage() {
         timezone,
         booking_window_days: parsedBookingWindow,
         address: address.trim() || null,
+        province: province.trim() || null,
+        city: city.trim() || null,
+        lat: Number.isFinite(Number(lat)) ? Number(lat) : null,
+        lng: Number.isFinite(Number(lng)) ? Number(lng) : null,
         logo_url: logoUrl.trim() || null,
         notify_email: notifyEmail.trim() || null,
         allow_station_choice: allowStationChoice,
@@ -433,6 +461,8 @@ export function SettingsPage() {
         transfer_holder_name: transferHolderName.trim() || null,
         transfer_cuit: transferCuit.trim() || null,
         transfer_notes: transferNotes.trim() || null,
+        listed_in_directory: listedInDirectory,
+        categories: normalizeCategories(categories),
       })
       .eq("id", tenant.id)
       .select()
@@ -454,6 +484,10 @@ export function SettingsPage() {
     setTimezone(data.timezone || timezone);
     setBookingWindowDays(Number(data.booking_window_days) || parsedBookingWindow);
     setAddress(data.address ?? "");
+    setProvince(data.province ?? "");
+    setCity(data.city ?? "");
+    setLat(Number.isFinite(Number(data.lat)) ? Number(data.lat) : null);
+    setLng(Number.isFinite(Number(data.lng)) ? Number(data.lng) : null);
     setLogoUrl(data.logo_url ?? "");
     setNotifyEmail(data.notify_email ?? "");
     setDefaultDepositAmount(
@@ -464,6 +498,8 @@ export function SettingsPage() {
     setTransferHolderName(data.transfer_holder_name ?? "");
     setTransferCuit(data.transfer_cuit ?? "");
     setTransferNotes(data.transfer_notes ?? "");
+    setListedInDirectory(Boolean(data.listed_in_directory));
+    setCategories(normalizeCategories(data.categories));
     setTenantSavedMsg(true);
     setTimeout(() => setTenantSavedMsg(false), 2500);
   }
@@ -998,34 +1034,84 @@ export function SettingsPage() {
                 </div>
               </div>
 
+              <div>
+                <label htmlFor="settings-phone" className="mb-1 block text-xs text-muted">
+                  WhatsApp del negocio
+                </label>
+                <input
+                  id="settings-phone"
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className={INPUT_CLASS}
+                  placeholder="Ej. 261 555 1234"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="settings-address" className="mb-1 block text-xs text-muted">
+                  Dirección (calle y número)
+                </label>
+                <AddressAutocomplete
+                  address={address}
+                  onAddressChange={(value) => {
+                    setAddress(value);
+                    setLat(null);
+                    setLng(null);
+                  }}
+                  onPlaceSelect={(place) => {
+                    setAddress(place.address || place.label || "");
+                    if (place.city) setCity(place.city);
+                    if (place.province) setProvince(place.province);
+                    setLat(place.lat);
+                    setLng(place.lng);
+                  }}
+                  hasCoords={lat != null && lng != null}
+                  onClearCoords={() => {
+                    setLat(null);
+                    setLng(null);
+                  }}
+                  inputClassName={INPUT_CLASS}
+                />
+              </div>
+
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="settings-phone" className="mb-1 block text-xs text-muted">
-                    WhatsApp del negocio
+                  <label htmlFor="settings-province" className="mb-1 block text-xs text-muted">
+                    Provincia
                   </label>
-                  <input
-                    id="settings-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                  <select
+                    id="settings-province"
+                    value={province}
+                    onChange={(e) => setProvince(e.target.value)}
                     className={INPUT_CLASS}
-                    placeholder="Ej. 261 555 1234"
-                  />
+                  >
+                    <option value="">Elegir provincia…</option>
+                    {AR_PROVINCES.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
-                  <label htmlFor="settings-address" className="mb-1 block text-xs text-muted">
-                    Dirección (opcional)
+                  <label htmlFor="settings-city" className="mb-1 block text-xs text-muted">
+                    Ciudad / localidad
                   </label>
                   <input
-                    id="settings-address"
+                    id="settings-city"
                     type="text"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
                     className={INPUT_CLASS}
-                    placeholder="Calle 123, Ciudad"
+                    placeholder="Ej. Godoy Cruz"
                   />
                 </div>
               </div>
+              <p className="-mt-2 text-[11px] text-muted">
+                Elegí una sugerencia para aparecer en “cerca de mí”. Provincia y ciudad también
+                filtran el directorio por zona.
+              </p>
 
               <div>
                 <label htmlFor="settings-logo" className="mb-1 block text-xs text-muted">
@@ -1091,6 +1177,56 @@ export function SettingsPage() {
                     className={INPUT_CLASS}
                   />
                   <p className="mt-1 text-[11px] text-muted">Entre 7 y 60 días hacia adelante.</p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-line bg-bg p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-fg">Aparecer en el directorio</p>
+                    <p className="text-xs text-muted">
+                      Si está activo, cualquiera puede encontrarte en{" "}
+                      <span className="font-semibold text-fg">/negocios</span> y pedir turno desde ahí.
+                    </p>
+                  </div>
+                  <Switch
+                    id="switch-listed-directory"
+                    checked={listedInDirectory}
+                    onChange={setListedInDirectory}
+                  />
+                </div>
+
+                <div className={listedInDirectory ? "" : "pointer-events-none opacity-45"}>
+                  <p className="text-xs font-semibold text-fg">Rubros (podés elegir varios)</p>
+                  <p className="mt-0.5 text-[11px] text-muted">
+                    Sirven para que el cliente filtre al buscarte.
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {BUSINESS_CATEGORIES.map((cat) => {
+                      const active = categories.includes(cat.id);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() =>
+                            setCategories((prev) =>
+                              prev.includes(cat.id)
+                                ? prev.filter((id) => id !== cat.id)
+                                : [...prev, cat.id]
+                            )
+                          }
+                          className={`inline-flex min-h-9 items-center rounded-xl border px-3 text-[11px] font-bold transition ${
+                            active
+                              ? "border-fg bg-fg text-white"
+                              : "border-line bg-surface text-muted hover:border-accent/40 hover:text-fg"
+                          }`}
+                        >
+                          {cat.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
