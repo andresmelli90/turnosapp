@@ -1288,7 +1288,7 @@ export function SettingsPage() {
                       id="settings-default-deposit"
                       type="number"
                       min="0"
-                      step="100"
+                      step="1"
                       placeholder="Ej. 5000"
                       value={defaultDepositAmount}
                       onChange={(e) => setDefaultDepositAmount(e.target.value)}
@@ -1534,7 +1534,7 @@ export function SettingsPage() {
                 <input
                   type="number"
                   min="0"
-                  step="100"
+                  step="1"
                   disabled={newServiceDepositMode === "false"}
                   placeholder="Monto seña ($)"
                   value={newServiceDepositAmount}
@@ -1616,7 +1616,7 @@ export function SettingsPage() {
                           <input
                             type="number"
                             min="0"
-                            step="100"
+                            step="1"
                             disabled={editServiceForm.deposit_mode === "false"}
                             placeholder="Monto seña ($)"
                             value={editServiceForm.deposit_amount}
