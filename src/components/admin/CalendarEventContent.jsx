@@ -21,8 +21,24 @@ export function appointmentEventTitle(app, prefs) {
   return parts.join(" · ");
 }
 
+function MetaSpan({ children, mutedSecondary }) {
+  return (
+    <span
+      className={`font-medium ${mutedSecondary ? "text-muted" : ""}`}
+      style={
+        mutedSecondary
+          ? undefined
+          : { color: "color-mix(in srgb, currentColor 68%, transparent)" }
+      }
+    >
+      {children}
+    </span>
+  );
+}
+
 /**
  * Contenido del cuadro de turno según preferencias de calendario.
+ * Jerarquía: cliente (negrita) → hora / servicio (más suave).
  */
 export function CalendarEventContent({
   appointment,
@@ -53,81 +69,87 @@ export function CalendarEventContent({
   const primarySize = fontSize === "md" ? "text-xs" : "text-[11px]";
   const secondarySize = fontSize === "md" ? "text-[11px]" : "text-[10px]";
   const iconSize = fontSize === "md" ? "h-3.5 w-3.5" : "h-3 w-3";
-  const secondaryStyle = mutedSecondary
-    ? undefined
-    : { color: "color-mix(in srgb, currentColor 70%, transparent)" };
-  const secondaryClass = mutedSecondary ? "text-muted" : "";
+  const iconPad = showIcons ? "pl-4" : "";
+
+  const iconEl = showIcons ? (
+    <StatusIcon
+      className={`mt-px shrink-0 ${iconSize} ${status.cls}`}
+      aria-label={status.label}
+    />
+  ) : null;
+
+  const primary = client || service || phone || time || "Turno";
+  const metaParts = [time, service, phone].filter(
+    (part) => part && part !== primary
+  );
+
+  const primaryWithMeta = (
+    <span className="min-w-0 truncate">
+      <span className="font-bold">{primary}</span>
+      {metaParts.length > 0 && (
+        <MetaSpan mutedSecondary={mutedSecondary}>
+          {" · "}
+          {metaParts.join(" · ")}
+        </MetaSpan>
+      )}
+    </span>
+  );
 
   if (layout === "inline") {
-    const inlineBits = [time, client, service, phone].filter(Boolean);
     return (
-      <p className={`flex items-start gap-1 truncate font-bold leading-tight ${primarySize}`}>
-        {showIcons && (
-          <StatusIcon
-            className={`mt-px shrink-0 ${iconSize} ${status.cls}`}
-            aria-label={status.label}
-          />
-        )}
-        <span className="min-w-0 truncate">{inlineBits.join(" · ")}</span>
+      <p className={`flex items-start gap-1 leading-tight ${primarySize}`}>
+        {iconEl}
+        {primaryWithMeta}
       </p>
     );
   }
 
-  // En bloques bajos (p. ej. 30 min) el padding recorta la 2.ª línea:
-  // el servicio va en la principal. Con más altura, en líneas aparte.
-  const canStackExtras = height >= 48;
-  const canShowPhoneLine = height >= 64;
+  // ~40px (turno 30 min) alcanza para cliente arriba y hora/servicio abajo.
+  const canStackExtras = height >= 36;
+  const canShowPhoneLine = height >= 56;
 
-  const primaryBits = [time, client].filter(Boolean);
-  let primaryText = primaryBits.join(" ");
-  let secondLine = "";
-  let thirdLine = "";
-
-  if (canStackExtras && service) {
-    secondLine = service;
-    if (canShowPhoneLine && phone) thirdLine = phone;
-    else if (phone) secondLine = [service, phone].filter(Boolean).join(" · ");
-  } else if (canStackExtras && phone) {
-    secondLine = phone;
-  } else {
-    // Bloque chico: todo lo pedido en la línea principal
-    primaryText = [primaryText, service, phone].filter(Boolean).join(" · ");
+  if (!canStackExtras) {
+    return (
+      <p className={`flex items-start gap-1 leading-tight ${primarySize}`}>
+        {iconEl}
+        {primaryWithMeta}
+      </p>
+    );
   }
 
-  if (!primaryText) {
-    primaryText = service || phone || "Turno";
-    if (primaryText === service) secondLine = "";
+  let secondLine = [time, service].filter(Boolean).join(" · ");
+  let thirdLine = "";
+  if (phone) {
+    if (canShowPhoneLine) thirdLine = phone;
+    else secondLine = [secondLine, phone].filter(Boolean).join(" · ");
+  }
+
+  // Si el primario ya es el servicio (sin cliente), no lo repitas.
+  if (!client && primary === service) {
+    secondLine = [time, phone].filter(Boolean).join(" · ");
+    thirdLine = "";
+  } else if (!client && primary === phone) {
+    secondLine = [time, service].filter(Boolean).join(" · ");
+    thirdLine = "";
+  } else if (!client && primary === time) {
+    secondLine = [service, phone].filter(Boolean).join(" · ");
+    thirdLine = "";
   }
 
   return (
     <div className="min-w-0 overflow-hidden">
-      <p className={`flex items-start gap-1 font-bold leading-tight ${primarySize}`}>
-        {showIcons && (
-          <StatusIcon
-            className={`mt-px shrink-0 ${iconSize} ${status.cls}`}
-            aria-label={status.label}
-          />
-        )}
-        <span className="min-w-0 truncate">{primaryText}</span>
+      <p className={`flex items-start gap-1 leading-tight ${primarySize}`}>
+        {iconEl}
+        <span className="min-w-0 truncate font-bold">{primary}</span>
       </p>
       {secondLine ? (
-        <p
-          className={`mt-0.5 truncate font-medium leading-tight ${secondarySize} ${
-            showIcons ? "pl-4" : ""
-          } ${secondaryClass}`}
-          style={secondaryStyle}
-        >
-          {secondLine}
+        <p className={`mt-0.5 truncate leading-tight ${secondarySize} ${iconPad}`}>
+          <MetaSpan mutedSecondary={mutedSecondary}>{secondLine}</MetaSpan>
         </p>
       ) : null}
       {thirdLine ? (
-        <p
-          className={`mt-0.5 truncate font-medium leading-tight ${secondarySize} ${
-            showIcons ? "pl-4" : ""
-          } ${secondaryClass}`}
-          style={secondaryStyle}
-        >
-          {thirdLine}
+        <p className={`mt-0.5 truncate leading-tight ${secondarySize} ${iconPad}`}>
+          <MetaSpan mutedSecondary={mutedSecondary}>{thirdLine}</MetaSpan>
         </p>
       ) : null}
     </div>

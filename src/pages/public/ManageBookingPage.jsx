@@ -21,7 +21,26 @@ import { formatBookingCode, normalizeBookingCode } from "../../lib/bookingCode";
 import { getAvailableSlots, indexAppointments } from "../../utils/availability";
 import { Spinner } from "../../components/ui/Skeleton";
 import { Button } from "../../components/ui/Button";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { usePublicLightTheme } from "../../hooks/usePublicLightTheme";
+
+function money(amount) {
+  const n = Number(amount);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n.toLocaleString("es-AR", {
+    style: "currency",
+    currency: "ARS",
+    maximumFractionDigits: 0,
+  });
+}
+
+function hasPaidDeposit(booking) {
+  if (!booking) return false;
+  const ps = booking.payment_status;
+  return (
+    (ps === "paid" || ps === "refund_needed") && Number(booking.deposit_amount) > 0
+  );
+}
 
 const FIELD =
   "w-full rounded-xl border border-line bg-bg px-3.5 py-3 text-sm text-fg outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15";
@@ -79,6 +98,7 @@ export function ManageBookingPage() {
   const [booking, setBooking] = useState(null);
   const [error, setError] = useState(null);
   const [cancelling, setCancelling] = useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [mode, setMode] = useState("detail"); // detail | reschedule
   const [copied, setCopied] = useState(false);
@@ -174,6 +194,7 @@ export function ManageBookingPage() {
     });
     setCancelling(false);
     if (rpcErr) {
+      setConfirmCancelOpen(false);
       const msg = String(rpcErr.message || "");
       if (msg.includes("too_late")) {
         setError(
@@ -191,8 +212,13 @@ export function ManageBookingPage() {
         })
         .catch(() => {});
     }
+    setConfirmCancelOpen(false);
     setCancelled(true);
-    setBooking((prev) => (prev ? { ...prev, status: "cancelled", can_cancel: false, can_reschedule: false } : prev));
+    setBooking((prev) =>
+      prev
+        ? { ...prev, status: "cancelled", can_cancel: false, can_reschedule: false }
+        : prev
+    );
     setMode("detail");
   }
 
@@ -443,10 +469,13 @@ export function ManageBookingPage() {
                   variant="danger"
                   className="w-full"
                   disabled={cancelling}
-                  onClick={handleCancel}
+                  onClick={() => {
+                    setError(null);
+                    setConfirmCancelOpen(true);
+                  }}
                 >
                   <XCircle className="h-4 w-4" aria-hidden />
-                  {cancelling ? "Cancelando…" : "Cancelar mi turno"}
+                  Cancelar mi turno
                 </Button>
               )}
 
@@ -605,6 +634,28 @@ export function ManageBookingPage() {
           </div>
         </form>
       )}
+
+      <ConfirmDialog
+        open={confirmCancelOpen}
+        loading={cancelling}
+        danger
+        title="¿Cancelar tu turno?"
+        description={
+          hasPaidDeposit(booking)
+            ? `Si cancelás, es probable que pierdas la seña${
+                money(booking?.deposit_amount)
+                  ? ` de ${money(booking.deposit_amount)}`
+                  : ""
+              }. La devolución depende de la política del local.`
+            : "Esta acción libera el horario y no se puede deshacer desde acá."
+        }
+        confirmLabel="Sí, cancelar"
+        cancelLabel="Conservar turno"
+        onConfirm={handleCancel}
+        onCancel={() => {
+          if (!cancelling) setConfirmCancelOpen(false);
+        }}
+      />
     </main>
   );
 }
