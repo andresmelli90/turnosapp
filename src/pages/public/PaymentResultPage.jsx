@@ -3,8 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { buildIcsDataUrl } from "../../lib/calendar";
 
-const POLL_MS = 3000;
-const MAX_POLLS = 10;
+const POLL_MS = 2500;
+const MAX_POLLS = 24; // ~60s; mientras tanto se llama confirm-mp-payment
 
 /** Estilos fijos claros: no dependen de tokens ni de prefers-color-scheme. */
 const page = {
@@ -93,6 +93,20 @@ function Row({ label, value }) {
   );
 }
 
+function isConfirmed(data) {
+  return (
+    data?.status === "confirmed" &&
+    (data?.payment_status === "paid" || data?.payment_status === "not_required")
+  );
+}
+
+function isStillWaiting(data, urlStatus) {
+  if (!data || urlStatus === "failure") return false;
+  if (data.payment_status === "refund_needed") return false;
+  if (data.status === "cancelled") return false;
+  return data.status === "pending_payment" || data.payment_status === "pending";
+}
+
 /**
  * Página dedicada al retorno de Mercado Pago (/pago).
  * Tema claro hardcodeado para no verse afectada por el WebView oscuro de MP.
@@ -102,6 +116,11 @@ export function PaymentResultPage() {
   const appointmentId =
     params.get("appointmentId") || params.get("external_reference") || "";
   const urlStatus = params.get("payment") || params.get("status") || "success";
+  const mpPaymentId =
+    params.get("payment_id") ||
+    params.get("collection_id") ||
+    params.get("paymentId") ||
+    "";
 
   const [info, setInfo] = useState(null);
   const [polls, setPolls] = useState(0);
@@ -109,7 +128,6 @@ export function PaymentResultPage() {
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
 
-  // Forzar claro en el documento (por si el script de index no corrió)
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute("data-theme", "light");
@@ -139,6 +157,26 @@ export function PaymentResultPage() {
     return data;
   }, [appointmentId]);
 
+  const reconcileWithMp = useCallback(async () => {
+    if (!appointmentId || urlStatus === "failure") return null;
+    try {
+      const { data, error } = await supabase.functions.invoke("confirm-mp-payment", {
+        body: {
+          appointmentId,
+          paymentId: mpPaymentId && /^\d+$/.test(mpPaymentId) ? mpPaymentId : undefined,
+        },
+      });
+      if (error) {
+        console.warn("confirm-mp-payment:", error.message || error);
+        return null;
+      }
+      return data;
+    } catch (err) {
+      console.warn("confirm-mp-payment failed:", err);
+      return null;
+    }
+  }, [appointmentId, mpPaymentId, urlStatus]);
+
   useEffect(() => {
     let active = true;
     let timer;
@@ -146,38 +184,24 @@ export function PaymentResultPage() {
     setPolls(0);
 
     async function tick() {
+      // Primero intentar reconciliar con MP (no depender solo del webhook).
+      if (urlStatus !== "failure") {
+        await reconcileWithMp();
+      }
       const data = await fetchStatus();
       if (!active || !data) return;
       count += 1;
       setPolls(count);
-      const waiting =
-        data.status === "pending_payment" && urlStatus !== "failure";
-      if (waiting && count < MAX_POLLS) timer = setTimeout(tick, POLL_MS);
+      if (isConfirmed(data) || !isStillWaiting(data, urlStatus)) return;
+      if (count < MAX_POLLS) timer = setTimeout(tick, POLL_MS);
     }
     tick();
-
-    const channel = appointmentId
-      ? supabase
-          .channel(`pay-page-${appointmentId}`)
-          .on(
-            "postgres_changes",
-            {
-              event: "UPDATE",
-              schema: "public",
-              table: "appointments",
-              filter: `id=eq.${appointmentId}`,
-            },
-            () => fetchStatus()
-          )
-          .subscribe()
-      : null;
 
     return () => {
       active = false;
       clearTimeout(timer);
-      if (channel) supabase.removeChannel(channel);
     };
-  }, [fetchStatus, urlStatus, attempt, appointmentId]);
+  }, [fetchStatus, reconcileWithMp, urlStatus, attempt]);
 
   async function retryPayment() {
     setRetrying(true);
@@ -228,8 +252,7 @@ export function PaymentResultPage() {
             <p style={{ ...muted, fontWeight: 600 }}>Verificando tu pago…</p>
             <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
           </div>
-        ) : info.status === "confirmed" &&
-          (info.payment_status === "paid" || info.payment_status === "not_required") ? (
+        ) : isConfirmed(info) ? (
           <ConfirmedSummary info={info} bookAgainHref={bookAgainHref} />
         ) : info.payment_status === "refund_needed" ? (
           <div style={box}>
@@ -255,7 +278,7 @@ export function PaymentResultPage() {
               Elegir otro horario
             </a>
           </div>
-        ) : urlStatus === "failure" ? (
+        ) : urlStatus === "failure" || urlStatus === "rejected" ? (
           <div style={box}>
             <div style={{ fontSize: 40, textAlign: "center" }}>❌</div>
             <h1 style={{ ...title, textAlign: "center" }}>No se completó el pago</h1>
@@ -298,7 +321,7 @@ export function PaymentResultPage() {
             <p style={muted}>
               {polls < MAX_POLLS
                 ? "Esto toma unos segundos. No cierres esta página."
-                : "Mercado Pago todavía no nos confirmó. Cuando se acredite, tu turno queda confirmado."}
+                : "Todavía no pudimos confirmar con Mercado Pago. Tocá verificar de nuevo o esperá un momento."}
             </p>
             <SummaryList info={info} />
             {polls >= MAX_POLLS && (

@@ -47,6 +47,7 @@ Variables (Supabase → Edge Functions → Secrets):
 
 ```bash
 supabase functions deploy create-deposit-preference
+supabase functions deploy confirm-mp-payment
 supabase functions deploy mp-webhook --no-verify-jwt
 supabase functions deploy mp-oauth-start
 supabase functions deploy mp-oauth-callback --no-verify-jwt

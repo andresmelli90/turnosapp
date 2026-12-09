@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { formatBusinessLocation } from "../../lib/argentinaLocations";
+import { formatBusinessLocation, googleMapsUrl } from "../../lib/argentinaLocations";
 import { categoryLabel } from "../../lib/businessCategories";
 
 const AR_CENTER = [-38.4, -63.6];
@@ -28,6 +28,7 @@ function userIcon() {
 
 function popupHtml(biz) {
   const location = formatBusinessLocation(biz);
+  const mapsUrl = googleMapsUrl({ ...biz, name: biz.business_name });
   const cats = Array.isArray(biz.categories)
     ? biz.categories
         .slice(0, 2)
@@ -47,7 +48,14 @@ function popupHtml(biz) {
       ${location ? `<p style="margin:4px 0 0;font-size:11px;color:#5f5f68">${escapeHtml(location)}</p>` : ""}
       ${cats ? `<p style="margin:4px 0 0;font-size:10px;color:#92600a;font-weight:600">${escapeHtml(cats)}</p>` : ""}
       ${dist ? `<p style="margin:4px 0 0;font-size:10px;color:#5f5f68">${escapeHtml(dist)}</p>` : ""}
-      <a href="/${encodeURIComponent(biz.slug || "")}" style="display:inline-block;margin-top:8px;font-size:12px;font-weight:800;color:#92600a;text-decoration:underline">Pedir turno</a>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;align-items:center">
+        <a href="/${encodeURIComponent(biz.slug || "")}" style="font-size:12px;font-weight:800;color:#92600a;text-decoration:underline">Pedir turno</a>
+        ${
+          mapsUrl
+            ? `<a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:#2563eb;text-decoration:underline">Abrir en Maps</a>`
+            : ""
+        }
+      </div>
     </div>
   `;
 }

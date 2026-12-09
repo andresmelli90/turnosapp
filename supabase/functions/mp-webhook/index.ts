@@ -1,24 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { buildPayloadFromAppointment, sendWithResend } from "../_shared/email.ts";
 import { getTenantMpToken } from "../_shared/mp.ts";
-
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-async function trySendConfirmation(admin: ReturnType<typeof createClient>, appointmentId: string) {
-  try {
-    const appUrl = Deno.env.get("APP_URL") || "";
-    if (!Deno.env.get("RESEND_API_KEY")) return;
-    const built = await buildPayloadFromAppointment(admin, appointmentId, "confirmation", appUrl);
-    if (!built || built.appointment.email_confirmation_sent_at) return;
-    await sendWithResend(built.payload);
-    await admin
-      .from("appointments")
-      .update({ email_confirmation_sent_at: new Date().toISOString() })
-      .eq("id", appointmentId);
-  } catch (err) {
-    console.error("Email de confirmación falló (no bloquea el pago):", err);
-  }
-}
+import { UUID_RE, applyApprovedMpPayment } from "../_shared/confirmPayment.ts";
 
 const ok = (body: unknown = { ok: true }) =>
   new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -55,7 +37,12 @@ async function isValidSignature(req: Request, dataId: string, secret: string) {
   );
   if (!parts.ts || !parts.v1) return false;
   const id = /^[a-z0-9]+$/i.test(dataId) ? dataId.toLowerCase() : dataId;
-  const manifest = `id:${id};request-id:${requestId};ts:${parts.ts};`;
+  // MP docs: omitir segmentos vacíos del manifest.
+  const segments = [];
+  if (id) segments.push(`id:${id}`);
+  if (requestId) segments.push(`request-id:${requestId}`);
+  segments.push(`ts:${parts.ts}`);
+  const manifest = `${segments.join(";")};`;
   return safeEqual(await hmacHex(secret, manifest), parts.v1);
 }
 
@@ -92,8 +79,6 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
 
-    // appointmentId viaja en notification_url para resolver el token del comercio
-    // antes de consultar el pago (el token es del vendedor, no de la plataforma).
     const appointmentHint = String(
       url.searchParams.get("appointmentId") ??
         (body as Record<string, unknown>).external_reference ??
@@ -145,79 +130,17 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ ok: false }), { status: 502 });
     }
     const payment = await payRes.json();
-    const appointmentId = String(payment.external_reference || appointmentIdHint || "");
-    if (!appointmentId || !UUID_RE.test(appointmentId)) {
-      return ok({ ok: true, missingReference: true });
+
+    const result = await applyApprovedMpPayment(admin, payment, {
+      appointmentIdHint,
+      expectedTenantId: tenantId,
+    });
+
+    if (!result.ok) {
+      return new Response(JSON.stringify({ ok: false, outcome: result.outcome }), { status: 500 });
     }
 
-    if (payment.status !== "approved") return ok({ ok: true, status: payment.status });
-
-    const { data: appt, error } = await admin
-      .from("appointments")
-      .select("id, status, payment_status, deposit_amount, mp_payment_id, tenant_id")
-      .eq("id", appointmentId)
-      .single();
-
-    if (error || !appt) {
-      console.error("Turno no encontrado para pago", paymentId, appointmentId);
-      return ok({ ok: true, unknownAppointment: true });
-    }
-
-    if (appt.tenant_id !== tenantId) {
-      console.error("Tenant mismatch en webhook", { paymentId, appointmentId });
-      return ok({ ok: true, tenantMismatch: true });
-    }
-
-    if (appt.payment_status === "paid" && appt.mp_payment_id === String(payment.id)) {
-      return ok({ ok: true, duplicate: true });
-    }
-
-    const expected = Number(appt.deposit_amount ?? 0);
-    if (payment.currency_id !== "ARS" || Number(payment.transaction_amount) + 0.001 < expected) {
-      console.error("Monto/moneda no coinciden", {
-        paymentId,
-        expected,
-        got: payment.transaction_amount,
-        cur: payment.currency_id,
-      });
-      return ok({ ok: true, amountMismatch: true });
-    }
-
-    const paidFields = {
-      payment_status: "paid",
-      mp_payment_id: String(payment.id),
-      expires_at: null,
-    };
-
-    if (appt.status === "pending_payment" || appt.status === "confirmed") {
-      const { error: updErr } = await admin
-        .from("appointments")
-        .update({ ...paidFields, status: "confirmed" })
-        .eq("id", appt.id);
-      if (updErr) {
-        console.error("Error confirmando turno:", updErr);
-        return new Response(JSON.stringify({ ok: false }), { status: 500 });
-      }
-      await trySendConfirmation(admin, appt.id);
-      return ok();
-    }
-
-    const { error: reviveErr } = await admin
-      .from("appointments")
-      .update({ ...paidFields, status: "confirmed" })
-      .eq("id", appt.id)
-      .eq("status", "cancelled");
-
-    if (reviveErr) {
-      console.error("Pago tardío sin horario disponible:", appt.id, reviveErr.code);
-      await admin
-        .from("appointments")
-        .update({ payment_status: "refund_needed", mp_payment_id: String(payment.id) })
-        .eq("id", appt.id);
-    } else {
-      await trySendConfirmation(admin, appt.id);
-    }
-    return ok();
+    return ok({ ok: true, outcome: result.outcome });
   } catch (err) {
     console.error("Webhook error:", err);
     return new Response(JSON.stringify({ ok: false }), { status: 500 });

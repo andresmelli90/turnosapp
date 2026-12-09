@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, List, LocateFixed, Map, MapPin, Search, Store, X } from "lucide-react";
+import { ArrowRight, ExternalLink, List, LocateFixed, Map, MapPin, Search, Store, X } from "lucide-react";
 import { supabase } from "../../lib/supabase";
-import { AR_PROVINCES, formatBusinessLocation } from "../../lib/argentinaLocations";
+import { AR_PROVINCES, formatBusinessLocation, googleMapsUrl } from "../../lib/argentinaLocations";
 import {
   BUSINESS_CATEGORIES,
   categoryLabel,
@@ -305,11 +305,15 @@ export function BusinessDirectoryPage() {
             const location = formatBusinessLocation(biz);
             const distance = formatDistance(biz.distance_km);
             const cats = Array.isArray(biz.categories) ? biz.categories.slice(0, 3) : [];
+            const mapsUrl = googleMapsUrl({ ...biz, name: biz.business_name });
             return (
-              <li key={biz.id}>
+              <li
+                key={biz.id}
+                className="overflow-hidden rounded-2xl border border-line bg-surface transition hover:border-accent/40 hover:shadow-sm"
+              >
                 <Link
                   to={`/${biz.slug}`}
-                  className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3.5 transition hover:border-accent/40 hover:shadow-sm"
+                  className="flex items-center gap-3 p-3.5"
                 >
                   {biz.logo_url ? (
                     <img
@@ -359,6 +363,19 @@ export function BusinessDirectoryPage() {
                     <ArrowRight className="h-3.5 w-3.5" aria-hidden />
                   </span>
                 </Link>
+                {mapsUrl && (
+                  <div className="border-t border-line px-3.5 py-2">
+                    <a
+                      href={mapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-accent-text hover:underline"
+                    >
+                      <ExternalLink className="h-3 w-3" aria-hidden />
+                      Abrir en Google Maps
+                    </a>
+                  </div>
+                )}
               </li>
             );
           })}
