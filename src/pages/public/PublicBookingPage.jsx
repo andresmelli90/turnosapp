@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { AlertTriangle } from "lucide-react";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useTenantBooking } from "../../hooks/useTenantBooking";
 import { getAvailableSlots, indexAppointments } from "../../utils/availability";
@@ -47,6 +47,7 @@ export function PublicBookingPage() {
   const legacyPayment = searchParams.get("payment");
   const legacyAppt =
     searchParams.get("appointmentId") ?? searchParams.get("external_reference");
+  const fromDirectory = searchParams.get("from") === "negocios";
 
   const {
     loading,
@@ -318,26 +319,37 @@ export function PublicBookingPage() {
   const waBusiness = tenant.phone ? whatsappUrl(tenant.phone, `Hola ${tenant.business_name}, quiero reservar un turno.`) : null;
 
   const header = (
-    <header className="flex items-center gap-3 border-b border-line pb-4">
-      {tenant.logo_url ? (
-        <img
-          src={tenant.logo_url}
-          alt=""
-          className="h-12 w-12 shrink-0 rounded-2xl object-cover"
-        />
-      ) : (
-        <div
-          aria-hidden
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-base font-bold text-accent-text"
+    <header className="space-y-3 border-b border-line pb-4">
+      {fromDirectory && (
+        <Link
+          to="/negocios"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-muted transition hover:text-fg"
         >
-          {initials(tenant.business_name)}
-        </div>
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+          Volver a buscar
+        </Link>
       )}
-      <div className="min-w-0">
-        <h1 className="truncate text-lg font-bold text-fg">{tenant.business_name}</h1>
-        <p className="text-xs text-muted">
-          {tenant.address || "Reservá en menos de un minuto · Sin registro"}
-        </p>
+      <div className="flex items-center gap-3">
+        {tenant.logo_url ? (
+          <img
+            src={tenant.logo_url}
+            alt=""
+            className="h-12 w-12 shrink-0 rounded-2xl object-cover"
+          />
+        ) : (
+          <div
+            aria-hidden
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-base font-bold text-accent-text"
+          >
+            {initials(tenant.business_name)}
+          </div>
+        )}
+        <div className="min-w-0">
+          <h1 className="truncate text-lg font-bold text-fg">{tenant.business_name}</h1>
+          <p className="text-xs text-muted">
+            {tenant.address || "Reservá en menos de un minuto · Sin registro"}
+          </p>
+        </div>
       </div>
     </header>
   );

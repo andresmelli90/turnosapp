@@ -49,7 +49,7 @@ function popupHtml(biz) {
       ${cats ? `<p style="margin:4px 0 0;font-size:10px;color:#92600a;font-weight:600">${escapeHtml(cats)}</p>` : ""}
       ${dist ? `<p style="margin:4px 0 0;font-size:10px;color:#5f5f68">${escapeHtml(dist)}</p>` : ""}
       <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;align-items:center">
-        <a href="/${encodeURIComponent(biz.slug || "")}" style="font-size:12px;font-weight:800;color:#92600a;text-decoration:underline">Pedir turno</a>
+        <a href="/${encodeURIComponent(biz.slug || "")}?from=negocios" style="font-size:12px;font-weight:800;color:#92600a;text-decoration:underline">Pedir turno</a>
         ${
           mapsUrl
             ? `<a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:700;color:#2563eb;text-decoration:underline">Abrir en Maps</a>`

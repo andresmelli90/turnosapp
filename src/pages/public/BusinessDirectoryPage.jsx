@@ -312,7 +312,7 @@ export function BusinessDirectoryPage() {
                 className="overflow-hidden rounded-2xl border border-line bg-surface transition hover:border-accent/40 hover:shadow-sm"
               >
                 <Link
-                  to={`/${biz.slug}`}
+                  to={`/${biz.slug}?from=negocios`}
                   className="flex items-center gap-3 p-3.5"
                 >
                   {biz.logo_url ? (
