@@ -9,15 +9,26 @@ export type TaCredentials = {
   expiresAt: Date;
 };
 
+/** WSAA expects local AR time with offset, e.g. 2026-12-11T15:00:00-03:00 */
+function toArcaDateTime(date: Date): string {
+  const arMs = date.getTime() - 3 * 60 * 60 * 1000;
+  const ar = new Date(arMs);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${ar.getUTCFullYear()}-` +
+    `${pad(ar.getUTCMonth() + 1)}-` +
+    `${pad(ar.getUTCDate())}T` +
+    `${pad(ar.getUTCHours())}:` +
+    `${pad(ar.getUTCMinutes())}:` +
+    `${pad(ar.getUTCSeconds())}-03:00`
+  );
+}
+
 function buildTra(service = "wsfe"): string {
   const uniqueId = Math.floor(Date.now() / 1000);
-  // ARCA clock skew: generation a few minutes in the past
-  const generationTime = new Date(Date.now() - 5 * 60_000)
-    .toISOString()
-    .replace(/\.\d{3}Z$/, "");
-  const expirationTime = new Date(Date.now() + 10 * 60_000)
-    .toISOString()
-    .replace(/\.\d{3}Z$/, "");
+  // generation a few minutes in the past (clock skew)
+  const generationTime = toArcaDateTime(new Date(Date.now() - 5 * 60_000));
+  const expirationTime = toArcaDateTime(new Date(Date.now() + 10 * 60_000));
 
   return (
     `<?xml version="1.0" encoding="UTF-8"?>` +
