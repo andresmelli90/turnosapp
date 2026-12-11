@@ -48,7 +48,7 @@ Variables (Supabase → Edge Functions → Secrets):
 ```bash
 supabase functions deploy create-deposit-preference
 supabase functions deploy confirm-mp-payment
-supabase functions deploy mp-webhook --no-verify-jwt
+supabase functions deploy turnos-mp-webhook --no-verify-jwt
 supabase functions deploy mp-oauth-start
 supabase functions deploy mp-oauth-callback --no-verify-jwt
 supabase functions deploy mp-oauth-disconnect
@@ -63,14 +63,14 @@ supabase functions deploy send-reminders --no-verify-jwt
 3. Activá el flujo Authorization Code con **PKCE (S256)**.
 4. Seteá `MP_CLIENT_ID`, `MP_CLIENT_SECRET`, `MP_REDIRECT_URI`, `MP_WEBHOOK_SECRET`, `APP_URL`.
 5. Ejecutá `20261203f_mp_oauth.sql` y desplegá las functions de arriba.
-6. Webhooks → `.../functions/v1/mp-webhook` → evento **Pagos**.
+6. Webhooks → `.../functions/v1/turnos-mp-webhook` → evento **Pagos**.
 7. En Configuración → Comercio, el dueño pulsa **Conectar Mercado Pago**. Las señas se acreditan en esa cuenta.
 
 ### Emails de turnos
 
 1. Ejecutar `supabase/migrations/20261203_appointment_emails.sql`
 2. Crear cuenta en Resend, verificar dominio y setear `RESEND_API_KEY` + `EMAIL_FROM`
-3. Desplegar `send-appointment-email`, `send-reminders` y redesplegar `mp-webhook`
+3. Desplegar `send-appointment-email`, `send-reminders` y redesplegar `turnos-mp-webhook`
 4. (Opcional) Cron horario de recordatorios:
 
 ```sql
@@ -88,7 +88,9 @@ select cron.schedule(
 );
 ```
 
-En Mercado Pago → Webhooks, apuntar a `.../functions/v1/mp-webhook` y activar **Pagos**.
+En Mercado Pago → Webhooks, apuntar a `.../functions/v1/turnos-mp-webhook` y activar **Pagos**.
+
+> Base Niva unificada (POS + Turnos): ver `supabase/NIVA_UNIFIED_DB.md`.
 
 ## Rutas
 

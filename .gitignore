@@ -26,3 +26,11 @@ dist-ssr
 # Supabase CLI
 supabase/.temp
 .env
+
+.vercel
+.env*
+
+# One-off data dump (do not commit)
+supabase/data-migrate/pos_data.sql
+supabase/.temp/
+

@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
           },
         ],
         external_reference: appt.id,
-        notification_url: `${supabaseUrl}/functions/v1/mp-webhook?appointmentId=${appt.id}&source_news=webhooks`,
+        notification_url: `${supabaseUrl}/functions/v1/turnos-mp-webhook?appointmentId=${appt.id}&source_news=webhooks`,
         back_urls: {
           success: `${payBase}?payment=success&appointmentId=${appt.id}`,
           pending: `${payBase}?payment=pending&appointmentId=${appt.id}`,
