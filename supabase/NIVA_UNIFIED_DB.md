@@ -10,9 +10,11 @@ Ambos frontends apuntan al mismo `VITE_SUPABASE_URL` / anon key.
 |---------|--------|
 | Turnos | `tenants`, `stations`, `services`, `schedules`, `appointments`, … |
 | POS | `businesses`, `staff`, `products`, `sales`, `billing_*`, … |
+| Facturación | `emitters`, `afip_credentials`, `customers`, `invoices`, `invoice_items` + columna `tenants.afip_environment` |
 | Bridge | `niva_orgs`, `niva_org_products` (vínculo opcional comercio ↔ productos) |
 
-No se fusionaron `businesses` y `tenants`; se vinculan vía `niva_orgs` cuando haga falta.
+`businesses` (POS) y `tenants` (Turnos/Facturación) siguen separados; se vinculan vía `niva_orgs`.
+Facturación **reutiliza** `tenants` de Turnos (no crea otra tabla de comercios).
 
 ## Edge Functions
 
@@ -23,6 +25,7 @@ No se fusionaron `businesses` y `tenants`; se vinculan vía `niva_orgs` cuando h
 | `create-deposit-preference`, `confirm-mp-payment`, `mp-oauth-*` | Turnos |
 | `create-mp-subscription`, `cancel-mp-subscription`, `sync-mp-subscription`, `reset-staff-pin` | POS |
 | `send-appointment-email`, `send-reminders` | Turnos |
+| `emit-invoice`, `afip-auth-setup`, `send-invoice-email` | Facturación |
 
 ### Mercado Pago — URLs a actualizar
 
