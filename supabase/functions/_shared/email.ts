@@ -79,10 +79,10 @@ function htmlFor(p: AppointmentEmailPayload, businessOnly: boolean) {
   }
 
   return `
-  <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;color:#18181b;line-height:1.5">
+  <div style="font-family:'DM Sans',system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;color:#0c1a1f;line-height:1.5">
     <h1 style="font-size:20px;margin:0 0 12px">${title}</h1>
-    <p style="margin:0 0 16px;color:#52525b">${intro}</p>
-    <table style="width:100%;border-collapse:collapse;background:#fafafa;border:1px solid #e4e4e7;border-radius:12px">
+    <p style="margin:0 0 16px;color:#5a6f78">${intro}</p>
+    <table style="width:100%;border-collapse:collapse;background:#f4f8f9;border:1px solid #d5e0e4;border-radius:12px">
       ${
         businessOnly
           ? `<tr><td style="padding:10px 14px;color:#71717a">Cliente</td><td style="padding:10px 14px;font-weight:600;text-align:right">${client}</td></tr>`
@@ -101,7 +101,7 @@ function htmlFor(p: AppointmentEmailPayload, businessOnly: boolean) {
     }
     ${
       !businessOnly && p.cancelUrl && p.type !== "cancellation"
-        ? `<p style="margin:20px 0 8px"><a href="${escapeHtml(p.cancelUrl)}" style="display:inline-block;background:#fbbf24;color:#18181b;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:10px">Gestionar reserva</a></p>
+        ? `<p style="margin:20px 0 8px"><a href="${escapeHtml(p.cancelUrl)}" style="display:inline-block;background:#0d7377;color:#ffffff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:10px">Gestionar reserva</a></p>
            <p style="font-size:12px;color:#71717a;margin:0">Podés cancelar o volver a reprogramar online hasta 2 horas antes.</p>`
         : ""
     }
@@ -119,7 +119,7 @@ function escapeHtml(value: string) {
 
 export async function sendWithResend(p: AppointmentEmailPayload) {
   const apiKey = Deno.env.get("RESEND_API_KEY");
-  const from = Deno.env.get("EMAIL_FROM") || "Turnero <onboarding@resend.dev>";
+  const from = Deno.env.get("EMAIL_FROM") || "NivaTurnos <onboarding@resend.dev>";
   if (!apiKey) throw new Error("missing_resend_api_key");
 
   const clientEmail = String(p.clientEmail || "").trim();

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Pause, Play } from "lucide-react";
+import { APP_NAME } from "../../lib/brand";
 
 const SCENES = [
   {
@@ -42,20 +43,20 @@ export function LandingFlowDemo() {
 
   return (
     <div className="mx-auto w-full max-w-4xl">
-      <div className="overflow-hidden rounded-[1.5rem] border border-[#d9d4c8] bg-[#1a1a1c] shadow-[0_40px_80px_-40px_rgba(24,24,27,0.55)]">
+      <div className="overflow-hidden rounded-[1.5rem] border border-line bg-ink shadow-panel">
         <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" aria-hidden />
             <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" aria-hidden />
             <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" aria-hidden />
-            <p className="ml-2 truncate text-[11px] font-semibold text-zinc-400">
-              Flujo Turnero · {scene.label}
+            <p className="ml-2 truncate text-[11px] font-semibold text-cream/60">
+              Flujo {APP_NAME} · {scene.label}
             </p>
           </div>
           <button
             type="button"
             onClick={() => setPlaying((p) => !p)}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 text-[11px] font-bold text-zinc-200 transition hover:bg-white/10"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 text-[11px] font-bold text-cream/90 transition hover:bg-white/10"
             aria-pressed={playing}
           >
             {playing ? (
@@ -67,7 +68,7 @@ export function LandingFlowDemo() {
           </button>
         </div>
 
-        <div className="relative bg-[#f6f4ee] px-3 py-4 sm:px-6 sm:py-6">
+        <div className="relative bg-bg px-3 py-4 sm:px-6 sm:py-6">
           <div
             key={scene.id}
             className="land-demo-frame mx-auto max-w-md"
@@ -83,7 +84,7 @@ export function LandingFlowDemo() {
             {SCENES.map((s, i) => (
               <div
                 key={s.id}
-                className="h-1 flex-1 overflow-hidden rounded-full bg-[#ddd7c8]"
+                className="h-1 flex-1 overflow-hidden rounded-full bg-line"
               >
                 <div
                   className={`h-full rounded-full bg-accent ${
@@ -118,8 +119,8 @@ export function LandingFlowDemo() {
               }}
               className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
                 i === index
-                  ? "bg-fg text-white"
-                  : "bg-[#ebe6da] text-muted hover:text-fg"
+                  ? "bg-ink text-cream"
+                  : "bg-surface-2 text-muted hover:text-ink"
               }`}
             >
               {s.label}
@@ -133,13 +134,13 @@ export function LandingFlowDemo() {
 
 function PhoneShell({ title, children, badge }) {
   return (
-    <div className="overflow-hidden rounded-[1.25rem] border border-[#d9d4c8] bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-[#ebe6da] px-4 py-3">
+    <div className="overflow-hidden rounded-[1.25rem] border border-line bg-surface shadow-panel">
+      <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="min-w-0">
-          <p className="land-font-display text-sm font-extrabold tracking-tight text-fg">
+          <p className="font-display text-sm font-bold tracking-tight text-ink">
             {title}
           </p>
-          <p className="text-[10px] font-medium text-muted">turnero.app/barberia-norte</p>
+          <p className="text-[10px] font-medium text-muted">nivaturnos.app/barberia-norte</p>
         </div>
         {badge && (
           <span className="rounded-md bg-accent px-2 py-0.5 text-[10px] font-extrabold text-accent-fg">
@@ -172,7 +173,7 @@ function SceneBook() {
             <span
               key={t}
               className={`rounded-lg px-1.5 py-2 text-center text-[11px] font-bold tabular-nums ${
-                i === 2 ? "bg-fg text-white" : "border border-[#e4dfd2] text-fg"
+                i === 2 ? "bg-ink text-cream" : "border border-line text-ink"
               }`}
             >
               {t}
@@ -180,7 +181,7 @@ function SceneBook() {
           ))}
         </div>
       </div>
-      <div className="rounded-xl bg-fg px-3 py-3 text-center text-xs font-extrabold text-white">
+      <div className="rounded-xl bg-accent px-3 py-3 text-center text-xs font-extrabold text-accent-fg">
         Continuar · seña $5.000
       </div>
     </PhoneShell>
@@ -194,7 +195,7 @@ function ScenePay() {
         ¿Cómo pagás la seña de $5.000?
       </p>
       <div className="space-y-2">
-        <div className="rounded-xl border border-[#e4dfd2] px-3 py-3">
+        <div className="rounded-xl border border-line px-3 py-3">
           <p className="text-xs font-bold text-fg">Mercado Pago</p>
           <p className="mt-0.5 text-[11px] text-muted">Pago online al instante</p>
         </div>
@@ -213,7 +214,7 @@ function ScenePay() {
 function SceneReport() {
   return (
     <PhoneShell title="Transferí la seña" badge="Alias">
-      <div className="space-y-2 rounded-xl border border-[#ebe6da] bg-[#faf8f3] px-3 py-3">
+      <div className="space-y-2 rounded-xl border border-line bg-surface-2 px-3 py-3">
         <div className="flex justify-between gap-2 text-xs">
           <span className="text-muted">Monto</span>
           <span className="font-extrabold text-fg">$5.000</span>
@@ -227,7 +228,7 @@ function SceneReport() {
         <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-muted">
           Nº de operación (opcional)
         </p>
-        <div className="rounded-xl border border-[#e4dfd2] bg-white px-3 py-2.5 text-xs font-semibold text-fg">
+        <div className="rounded-xl border border-line bg-surface px-3 py-2.5 text-xs font-semibold text-fg">
           71234567890
         </div>
       </div>
@@ -240,15 +241,15 @@ function SceneReport() {
 
 function SceneAdmin() {
   return (
-    <div className="overflow-hidden rounded-[1.25rem] border border-[#d9d4c8] bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-[#ebe6da] bg-[#faf8f3] px-4 py-3">
+    <div className="overflow-hidden rounded-[1.25rem] border border-line bg-surface shadow-panel">
+      <div className="flex items-center justify-between border-b border-line bg-ink px-4 py-3">
         <div>
-          <p className="land-font-display text-sm font-extrabold text-fg">Barbería Norte</p>
-          <p className="text-[10px] font-medium text-muted">Panel de administración</p>
+          <p className="font-display text-sm font-bold text-cream">Barbería Norte</p>
+          <p className="text-[10px] font-medium text-cream/65">Panel de administración</p>
         </div>
-        <span className="relative inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent-soft px-2.5 py-1.5 text-[10px] font-extrabold text-accent-text">
+        <span className="relative inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent px-2.5 py-1.5 text-[10px] font-extrabold text-accent-fg">
           Por confirmar
-          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent text-[9px] text-accent-fg">
+          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-cream text-[9px] text-fg">
             1
           </span>
         </span>

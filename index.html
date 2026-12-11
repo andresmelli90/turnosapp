@@ -4,25 +4,30 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Turnero · Agenda online con seña para tu local</title>
-    <meta name="description" content="Turnero: agenda online con seña para barberías, peluquerías y locales de atención. Tus clientes reservan solos; cobrá con Mercado Pago o transferencia y reducí ausencias." />
-    <meta name="theme-color" content="#f6f6f4" />
+    <title>NivaTurnos · Agenda online con seña para tu local</title>
+    <meta name="description" content="NivaTurnos: agenda online con seña para barberías, peluquerías y locales de atención. Tus clientes reservan solos; cobrá con Mercado Pago o transferencia y reducí ausencias." />
+    <meta name="theme-color" content="#0d7377" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-    <!-- Antes de React: forzar claro en rutas públicas (evita flash oscuro al volver de Mercado Pago). -->
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+    <!-- Antes de React: claro por defecto; oscuro solo si el admin lo guardó explícitamente. -->
     <script>
       (function () {
-        var p = location.pathname || "";
-        if (p === "/login" || p.indexOf("/admin") === 0) return;
         var root = document.documentElement;
-        root.setAttribute("data-theme", "light");
-        root.style.colorScheme = "only light";
+        var p = location.pathname || "";
+        var theme = "light";
+        try {
+          if (p.indexOf("/admin") === 0 && localStorage.getItem("niva_dashboard_theme") === "dark") {
+            theme = "dark";
+          }
+        } catch (e) { /* storage bloqueado */ }
+        root.setAttribute("data-theme", theme);
+        root.style.colorScheme = theme === "dark" ? "dark" : "only light";
         if (p === "/pago" || p.indexOf("/pago") === 0) {
-          root.style.background = "#f6f6f4";
+          root.style.background = "#f4f8f9";
           document.addEventListener("DOMContentLoaded", function () {
-            document.body.style.background = "#f6f6f4";
-            document.body.style.color = "#18181b";
+            document.body.style.background = "#f4f8f9";
+            document.body.style.color = "#0c1a1f";
           });
         }
       })();
@@ -33,4 +38,3 @@
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
-

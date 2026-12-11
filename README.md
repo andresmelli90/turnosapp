@@ -1,4 +1,4 @@
-# Turnero SaaS
+# NivaTurnos
 
 Gestor de turnos online con reservas públicas por comercio (`/mi-local`), panel de administración, señas con Mercado Pago o transferencia por alias, cancelación por el cliente, analytics y equipo.
 Stack: React 19 · Vite · Tailwind 4 · Supabase (Postgres + Edge Functions).
@@ -43,7 +43,7 @@ Variables (Supabase → Edge Functions → Secrets):
 | `MP_WEBHOOK_SECRET` | "Clave secreta" de Webhooks en el panel de MP |
 | `APP_URL` | URL pública de la app, sin barra final |
 | `RESEND_API_KEY` | API key de [Resend](https://resend.com) |
-| `EMAIL_FROM` | Remitente verificado, ej. `Turnero <turnos@tudominio.com>` |
+| `EMAIL_FROM` | Remitente verificado, ej. `NivaTurnos <turnos@tudominio.com>` |
 
 ```bash
 supabase functions deploy create-deposit-preference

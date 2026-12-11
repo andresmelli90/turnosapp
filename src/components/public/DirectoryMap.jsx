@@ -10,7 +10,7 @@ const AR_ZOOM = 4;
 function businessIcon() {
   return L.divIcon({
     className: "",
-    html: `<span style="display:block;width:16px;height:16px;border-radius:999px;background:#fbbf24;border:2px solid #18181b;box-shadow:0 1px 4px rgba(0,0,0,.25)"></span>`,
+    html: `<span style="display:block;width:16px;height:16px;border-radius:999px;background:#0d7377;border:2px solid #0c1a1f;box-shadow:0 1px 4px rgba(0,0,0,.25)"></span>`,
     iconSize: [16, 16],
     iconAnchor: [8, 8],
     popupAnchor: [0, -10],
@@ -44,7 +44,7 @@ function popupHtml(biz) {
 
   return `
     <div style="min-width:160px;font-family:system-ui,sans-serif">
-      <p style="margin:0;font-weight:800;font-size:13px;color:#18181b">${escapeHtml(biz.business_name || "")}</p>
+      <p style="margin:0;font-weight:800;font-size:13px;color:#0c1a1f">${escapeHtml(biz.business_name || "")}</p>
       ${location ? `<p style="margin:4px 0 0;font-size:11px;color:#5f5f68">${escapeHtml(location)}</p>` : ""}
       ${cats ? `<p style="margin:4px 0 0;font-size:10px;color:#92600a;font-weight:600">${escapeHtml(cats)}</p>` : ""}
       ${dist ? `<p style="margin:4px 0 0;font-size:10px;color:#5f5f68">${escapeHtml(dist)}</p>` : ""}

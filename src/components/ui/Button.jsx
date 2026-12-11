@@ -1,8 +1,8 @@
 const variants = {
   primary:
-    "bg-accent text-accent-fg shadow-sm hover:opacity-90 focus-visible:ring-accent/60",
+    "bg-accent text-accent-fg shadow-sm hover:bg-accent-dark focus-visible:ring-accent/60",
   secondary:
-    "border border-line bg-surface text-fg hover:bg-surface-2 focus-visible:ring-accent/40",
+    "border border-line bg-surface text-fg shadow-panel hover:bg-surface-2 focus-visible:ring-accent/40",
   ghost:
     "text-fg hover:bg-surface-2 focus-visible:ring-accent/40",
   danger:

@@ -101,18 +101,18 @@ export function StaffPage() {
 
   return (
     <div className="safe-bottom min-h-screen bg-bg text-fg">
-      <header className="safe-top sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-md">
+      <header className="safe-top sticky top-0 z-20 border-b border-white/10 bg-ink text-cream shadow-panel">
         <div className="mx-auto flex max-w-2xl items-center gap-3 px-4 py-3.5">
           <Link
             to="/admin"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-line bg-bg text-muted transition hover:border-accent hover:text-accent-text"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-cream/15 bg-white/5 text-cream/80 transition hover:bg-white/10 hover:text-cream"
             aria-label="Volver"
           >
             <ArrowLeft className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-base font-semibold">Equipo</h1>
-            <p className="text-xs text-muted">Colaboradores con acceso al panel</p>
+            <h1 className="text-base font-semibold text-cream">Equipo</h1>
+            <p className="text-xs text-cream/65">Colaboradores con acceso al panel</p>
           </div>
         </div>
       </header>

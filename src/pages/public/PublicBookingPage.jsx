@@ -24,6 +24,7 @@ import { BookingSuccess } from "../../components/booking/BookingSuccess";
 import { BookingSkeleton } from "../../components/ui/Skeleton";
 import { initials, whatsappUrl } from "../../lib/format";
 import { usePublicLightTheme } from "../../hooks/usePublicLightTheme";
+import { PoweredByNiva } from "../../components/PoweredByNiva";
 
 const CLIENT_KEY = "turnero_client";
 
@@ -513,6 +514,9 @@ export function PublicBookingPage() {
           if (missing) scrollTo(missing.id);
         }}
       />
+      <div className="mx-auto max-w-md px-4 pb-28 pt-4">
+        <PoweredByNiva variant="bar" className="px-0 text-center" />
+      </div>
     </main>
   );
 }

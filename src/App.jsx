@@ -56,12 +56,12 @@ function RouteFallback() {
       <div
         style={{
           minHeight: "100dvh",
-          background: "#f6f6f4",
-          color: "#5f5f68",
+          background: "#f4f8f9",
+          color: "#5a6f78",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontFamily: "system-ui, sans-serif",
+          fontFamily: '"DM Sans", system-ui, sans-serif',
         }}
       >
         Cargando…

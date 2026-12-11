@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { buildIcsDataUrl } from "../../lib/calendar";
+import { APP_NAME } from "../../lib/brand";
 
 const POLL_MS = 2500;
 const MAX_POLLS = 24; // ~60s; mientras tanto se llama confirm-mp-payment
@@ -10,10 +11,9 @@ const MAX_POLLS = 24; // ~60s; mientras tanto se llama confirm-mp-payment
 const page = {
   minHeight: "100dvh",
   margin: 0,
-  background: "#f6f6f4",
-  color: "#18181b",
-  fontFamily:
-    'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  background: "#f4f8f9",
+  color: "#0c1a1f",
+  fontFamily: '"DM Sans", "Segoe UI", system-ui, sans-serif',
 };
 const card = {
   maxWidth: 420,
@@ -25,7 +25,7 @@ const card = {
 };
 const box = {
   background: "#ffffff",
-  border: "1px solid #e2e0d9",
+  border: "1px solid #d5e0e4",
   borderRadius: 20,
   padding: 20,
   boxShadow: "0 8px 30px rgba(0,0,0,0.04)",
@@ -34,8 +34,8 @@ const btnPrimary = {
   display: "block",
   width: "100%",
   textAlign: "center",
-  background: "#fbbf24",
-  color: "#18181b",
+  background: "#0d7377",
+  color: "#ffffff",
   fontWeight: 700,
   fontSize: 14,
   padding: "14px 16px",
@@ -48,10 +48,11 @@ const btnPrimary = {
 const btnSecondary = {
   ...btnPrimary,
   background: "#ffffff",
-  border: "1px solid #e2e0d9",
+  color: "#0c1a1f",
+  border: "1px solid #d5e0e4",
   marginTop: 10,
 };
-const muted = { color: "#5f5f68", fontSize: 14, lineHeight: 1.55, margin: 0 };
+const muted = { color: "#5a6f78", fontSize: 14, lineHeight: 1.55, margin: 0 };
 const title = { fontSize: 22, fontWeight: 800, margin: "12px 0 8px", letterSpacing: "-0.02em" };
 
 function formatDay(iso) {
@@ -87,7 +88,7 @@ function Row({ label, value }) {
         fontSize: 14,
       }}
     >
-      <span style={{ color: "#5f5f68" }}>{label}</span>
+      <span style={{ color: "#5a6f78" }}>{label}</span>
       <span style={{ fontWeight: 700, textAlign: "right" }}>{value}</span>
     </div>
   );
@@ -133,8 +134,8 @@ export function PaymentResultPage() {
     root.setAttribute("data-theme", "light");
     root.style.colorScheme = "only light";
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = "#f6f6f4";
-    document.title = "Estado de tu pago · Turnero";
+    if (meta) meta.content = "#0d7377";
+    document.title = `Estado de tu pago · ${APP_NAME}`;
     return () => {
       root.style.colorScheme = "";
     };
@@ -243,8 +244,8 @@ export function PaymentResultPage() {
                 width: 28,
                 height: 28,
                 margin: "0 auto 16px",
-                border: "3px solid #e2e0d9",
-                borderTopColor: "#fbbf24",
+                border: "3px solid #d5e0e4",
+                borderTopColor: "#0d7377",
                 borderRadius: "50%",
                 animation: "spin 0.8s linear infinite",
               }}
@@ -306,8 +307,8 @@ export function PaymentResultPage() {
                   width: 28,
                   height: 28,
                   margin: "0 auto 16px",
-                  border: "3px solid #e2e0d9",
-                  borderTopColor: "#fbbf24",
+                  border: "3px solid #d5e0e4",
+                  borderTopColor: "#0d7377",
                   borderRadius: "50%",
                   animation: "spin 0.8s linear infinite",
                 }}
@@ -391,7 +392,7 @@ function ConfirmedSummary({ info, bookAgainHref }) {
       {info.booking_code && (
         <p style={{ ...muted, textAlign: "center", marginTop: 8 }}>
           Código:{" "}
-          <strong style={{ color: "#18181b", letterSpacing: "0.12em" }}>
+          <strong style={{ color: "#0c1a1f", letterSpacing: "0.12em" }}>
             {String(info.booking_code).toUpperCase()}
           </strong>
         </p>

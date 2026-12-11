@@ -1,18 +1,21 @@
 @import "tailwindcss";
 
-/* ───────── Tokens de diseño ─────────
-   Un solo set de variables resuelve claro/oscuro: los componentes usan
-   bg-surface, text-fg, border-line, etc. y no necesitan ternarios por tema. */
+/* ───────── Tokens Niva (alineados con NivaPOS) ─────────
+   Los componentes siguen usando bg-surface, text-fg, bg-accent, etc.
+   accent = brand teal; accent-fg = texto sobre CTAs (blanco). */
 @theme inline {
   --color-bg: var(--bg);
+  --color-paper: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-line: var(--line);
   --color-fg: var(--fg);
+  --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-accent-fg: var(--accent-fg);
   --color-accent-text: var(--accent-text);
+  --color-accent-dark: var(--accent-dark);
   --color-accent-soft: var(--accent-soft);
   --color-ok: var(--ok);
   --color-ok-soft: var(--ok-soft);
@@ -20,69 +23,58 @@
   --color-warn-soft: var(--warn-soft);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --color-cream: var(--cream);
+  --shadow-panel: 0 1px 2px rgb(12 26 31 / 0.05), 0 12px 32px rgb(12 26 31 / 0.06);
+  --font-sans: "DM Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
 }
 
 :root {
   color-scheme: light;
-  --bg: #f6f6f4;
+  --bg: #f4f8f9;
   --surface: #ffffff;
-  --surface-2: #f0efeb;
-  --line: #e2e0d9;
-  --fg: #18181b;
-  --muted: #5f5f68;
-  --accent: #fbbf24;
-  --accent-fg: #18181b;
-  --accent-text: #92600a;
-  --accent-soft: #fef3c7;
+  --surface-2: #e8f4f5;
+  --line: #d5e0e4;
+  --fg: #0c1a1f;
+  /* Chrome oscuro fijo (headers); no invertirlo en dark mode. */
+  --ink: #0c1a1f;
+  --muted: #5a6f78;
+  --accent: #0d7377;
+  --accent-fg: #ffffff;
+  --accent-text: #095456;
+  --accent-dark: #095456;
+  --accent-soft: #d4f0f1;
   --ok: #047857;
   --ok-soft: #d1fae5;
-  --warn: #92400e;
-  --warn-soft: #ffedd5;
-  --bad: #be123c;
-  --bad-soft: #ffe4e6;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+  --bad: #b91c1c;
+  --bad-soft: #fee2e2;
+  --cream: #e8f4f5;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #09090b;
-    --surface: #131316;
-    --surface-2: #1c1c21;
-    --line: #2a2a31;
-    --fg: #f4f4f5;
-    --muted: #a1a1aa;
-    --accent: #fbbf24;
-    --accent-fg: #18181b;
-    --accent-text: #fbbf24;
-    --accent-soft: rgb(251 191 36 / 0.12);
-    --ok: #6ee7b7;
-    --ok-soft: rgb(16 185 129 / 0.14);
-    --warn: #fcd34d;
-    --warn-soft: rgb(245 158 11 / 0.14);
-    --bad: #fda4af;
-    --bad-soft: rgb(244 63 94 / 0.14);
-  }
-}
-
+/* Oscuro solo con data-theme="dark" (toggle del panel). Default siempre claro. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #09090b;
-  --surface: #131316;
-  --surface-2: #1c1c21;
-  --line: #2a2a31;
-  --fg: #f4f4f5;
-  --muted: #a1a1aa;
-  --accent: #fbbf24;
-  --accent-fg: #18181b;
-  --accent-text: #fbbf24;
-  --accent-soft: rgb(251 191 36 / 0.12);
+  --bg: #0c1a1f;
+  --surface: #12252b;
+  --surface-2: #1a333a;
+  --line: #2a454c;
+  --fg: #e8f4f5;
+  --ink: #0c1a1f;
+  --muted: #8aa0a8;
+  --accent: #0d7377;
+  --accent-fg: #ffffff;
+  --accent-text: #7dd3d6;
+  --accent-dark: #095456;
+  --accent-soft: rgb(13 115 119 / 0.22);
   --ok: #6ee7b7;
   --ok-soft: rgb(16 185 129 / 0.14);
   --warn: #fcd34d;
-  --warn-soft: rgb(245 158 11 / 0.14);
-  --bad: #fda4af;
-  --bad-soft: rgb(244 63 94 / 0.14);
+  --warn-soft: rgb(180 83 9 / 0.18);
+  --bad: #fca5a5;
+  --bad-soft: rgb(185 28 28 / 0.18);
+  --cream: #e8f4f5;
 }
 
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
@@ -92,6 +84,9 @@ body {
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
   overflow-x: clip;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
 /* Foco visible y consistente (accesibilidad por teclado) */
@@ -129,45 +124,24 @@ body {
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
-/* Landing */
+/* Landing — mismas clases / ritmo visual que NivaPOS */
 @keyframes land-rise {
-  from { opacity: 0; transform: translateY(22px); }
-  to { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
 }
-@keyframes land-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
+@keyframes land-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
 }
-@keyframes land-slot-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: none; }
+@keyframes land-tile {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes land-sheen {
-  0% { background-position: 120% 0; }
-  100% { background-position: -40% 0; }
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
 }
-.land-rise { animation: land-rise 0.85s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.land-rise-d1 { animation-delay: 0.1s; }
-.land-rise-d2 { animation-delay: 0.2s; }
-.land-rise-d3 { animation-delay: 0.32s; }
-.land-rise-d4 { animation-delay: 0.45s; }
-.land-fade { animation: land-fade 1.1s ease both; }
-.land-font-display { font-family: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif; }
-.land-font-body { font-family: Manrope, ui-sans-serif, system-ui, sans-serif; }
-.land-hero-stage {
-  background:
-    radial-gradient(ellipse 90% 70% at 85% 20%, color-mix(in srgb, var(--accent) 32%, transparent), transparent 58%),
-    radial-gradient(ellipse 55% 45% at 8% 90%, #e8e4d8 0%, transparent 70%),
-    linear-gradient(180deg, #f7f5ef 0%, #f3f1ea 42%, #ebe7dc 100%);
-}
-.land-hero-grid {
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--fg) 4.5%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--fg) 4.5%, transparent) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 75% 65% at 70% 40%, #000 20%, transparent 75%);
-}
-.land-mock-slot { animation: land-slot-in 0.55s ease-out both; }
 @keyframes land-demo-in {
   from { opacity: 0; transform: translateY(12px) scale(0.985); }
   to { opacity: 1; transform: none; }
@@ -176,23 +150,42 @@ body {
   from { width: 0%; }
   to { width: 100%; }
 }
+
+.landing-hero-bg {
+  background:
+    radial-gradient(ellipse 80% 60% at 70% 40%, rgb(13 115 119 / 0.55), transparent 55%),
+    radial-gradient(ellipse 50% 40% at 15% 80%, rgb(9 84 86 / 0.45), transparent 50%),
+    linear-gradient(160deg, #0c1a1f 0%, #095456 48%, #0d7377 100%);
+  background-size: 100% 100%, 100% 100%, 200% 200%;
+  animation: land-sheen 14s ease-in-out infinite;
+}
+.landing-cta-bg {
+  background: linear-gradient(135deg, #095456 0%, #0d7377 55%, #0c1a1f 100%);
+}
+.landing-hero-copy {
+  animation: land-rise 0.7s ease-out both;
+}
+.landing-pos-frame {
+  animation: land-float 7s ease-in-out infinite;
+}
+.landing-pos-glow {
+  background: radial-gradient(circle at 50% 30%, rgb(212 240 241 / 0.35), transparent 65%);
+}
+.landing-pos-tile {
+  animation: land-tile 0.55s ease-out both;
+}
+.landing-reveal {
+  animation: land-rise 0.65s ease-out both;
+}
 .land-demo-frame { animation: land-demo-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .land-demo-progress { animation: land-demo-bar linear both; }
-.land-cta-sheen {
-  background-image: linear-gradient(
-    110deg,
-    transparent 30%,
-    rgba(255, 255, 255, 0.35) 48%,
-    transparent 62%
-  );
-  background-size: 220% 100%;
-  animation: land-sheen 4.5s ease-in-out infinite;
-}
+
 @media (prefers-reduced-motion: reduce) {
-  .land-rise,
-  .land-fade,
-  .land-mock-slot,
-  .land-cta-sheen,
+  .landing-hero-bg,
+  .landing-hero-copy,
+  .landing-pos-frame,
+  .landing-pos-tile,
+  .landing-reveal,
   .land-demo-frame,
   .land-demo-progress {
     animation: none !important;

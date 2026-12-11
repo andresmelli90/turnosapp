@@ -108,9 +108,9 @@ export function OnboardingChecklist({
   const dismissed = Boolean(progress.dismissed);
 
   if (!tenant?.id) return null;
-  // forceOpen = primer ingreso post-registro; si no, ocultar al completar o descartar
-  if (!forceOpen && (dismissed || allDone)) return null;
-  if (forceOpen && dismissed && allDone) return null;
+  // Cerrar (X) siempre oculta. forceOpen solo evita ocultar por "todo listo" en el primer ingreso.
+  if (dismissed) return null;
+  if (!forceOpen && allDone) return null;
 
   function patch(partial) {
     const next = { ...progress, ...partial };

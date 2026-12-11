@@ -40,25 +40,25 @@ export function AnalyticsPage() {
 
   return (
     <div className="safe-bottom min-h-screen bg-bg text-fg">
-      <header className="safe-top sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-md">
+      <header className="safe-top sticky top-0 z-20 border-b border-white/10 bg-ink text-cream shadow-panel">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
             <Link
               to="/admin"
-              className="rounded-xl border border-line bg-bg p-2 text-muted transition hover:border-accent hover:text-accent-text"
+              className="rounded-xl border border-cream/15 bg-white/5 p-2 text-cream/80 transition hover:bg-white/10 hover:text-cream"
               aria-label="Volver al panel"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
             <div>
-              <h1 className="text-base font-semibold">Analytics</h1>
-              <p className="text-xs text-muted">Resumen de turnos y señas</p>
+              <h1 className="text-base font-semibold text-cream">Analytics</h1>
+              <p className="text-xs text-cream/65">Resumen de turnos y señas</p>
             </div>
           </div>
           <button
             type="button"
             onClick={toggle}
-            className="rounded-xl border border-line px-3 py-2 text-xs font-semibold text-muted"
+            className="rounded-xl border border-cream/15 bg-white/5 px-3 py-2 text-xs font-semibold text-cream/80 transition hover:bg-white/10"
           >
             {theme === "dark" ? "Claro" : "Oscuro"}
           </button>

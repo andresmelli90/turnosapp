@@ -1,18 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+﻿import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 import { buildIcsDataUrl } from "../../lib/calendar";
 import { whatsappUrl } from "../../lib/format";
+import { APP_NAME } from "../../lib/brand";
 
 const POLL_MS = 4000;
 
 const page = {
   minHeight: "100dvh",
   margin: 0,
-  background: "#f6f6f4",
-  color: "#18181b",
-  fontFamily:
-    'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  background: "#f4f8f9",
+  color: "#0c1a1f",
+  fontFamily: '"DM Sans", "Segoe UI", system-ui, sans-serif',
 };
 const card = {
   maxWidth: 420,
@@ -24,7 +24,7 @@ const card = {
 };
 const box = {
   background: "#ffffff",
-  border: "1px solid #e2e0d9",
+  border: "1px solid #d5e0e4",
   borderRadius: 20,
   padding: 20,
   boxShadow: "0 8px 30px rgba(0,0,0,0.04)",
@@ -33,8 +33,8 @@ const btnPrimary = {
   display: "block",
   width: "100%",
   textAlign: "center",
-  background: "#fbbf24",
-  color: "#18181b",
+  background: "#0d7377",
+  color: "#ffffff",
   fontWeight: 700,
   fontSize: 14,
   padding: "14px 16px",
@@ -47,10 +47,11 @@ const btnPrimary = {
 const btnSecondary = {
   ...btnPrimary,
   background: "#ffffff",
-  border: "1px solid #e2e0d9",
+  color: "#0c1a1f",
+  border: "1px solid #d5e0e4",
   marginTop: 10,
 };
-const muted = { color: "#5f5f68", fontSize: 14, lineHeight: 1.55, margin: 0 };
+const muted = { color: "#5a6f78", fontSize: 14, lineHeight: 1.55, margin: 0 };
 const title = { fontSize: 22, fontWeight: 800, margin: "12px 0 8px", letterSpacing: "-0.02em" };
 
 function formatDay(iso) {
@@ -86,7 +87,7 @@ function Row({ label, value }) {
         fontSize: 14,
       }}
     >
-      <span style={{ color: "#5f5f68" }}>{label}</span>
+      <span style={{ color: "#5a6f78" }}>{label}</span>
       <span style={{ fontWeight: 700, textAlign: "right", wordBreak: "break-word" }}>{value}</span>
     </div>
   );
@@ -119,7 +120,7 @@ function CopyField({ label, value }) {
       }}
     >
       <div style={{ minWidth: 0 }}>
-        <div style={{ color: "#5f5f68", fontSize: 12 }}>{label}</div>
+        <div style={{ color: "#5a6f78", fontSize: 12 }}>{label}</div>
         <div style={{ fontWeight: 800, marginTop: 2, wordBreak: "break-word" }}>{value}</div>
       </div>
       <button
@@ -127,7 +128,7 @@ function CopyField({ label, value }) {
         onClick={copy}
         style={{
           flexShrink: 0,
-          border: "1px solid #e2e0d9",
+          border: "1px solid #d5e0e4",
           background: "#fff",
           borderRadius: 12,
           padding: "8px 12px",
@@ -162,8 +163,8 @@ export function AliasDepositPage() {
     root.setAttribute("data-theme", "light");
     root.style.colorScheme = "only light";
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = "#f6f6f4";
-    document.title = "Transferí la seña · Turnero";
+    if (meta) meta.content = "#0d7377";
+    document.title = `Transferí la seña · ${APP_NAME}`;
     return () => {
       root.style.colorScheme = "";
     };
@@ -337,7 +338,7 @@ export function AliasDepositPage() {
               <CopyField label="Titular" value={info.transfer_holder_name} />
               <CopyField label="CUIT / CUIL" value={info.transfer_cuit} />
               {info.transfer_notes && (
-                <p style={{ ...muted, marginTop: 12, background: "#f6f6f4", borderRadius: 12, padding: 12 }}>
+                <p style={{ ...muted, marginTop: 12, background: "#f4f8f9", borderRadius: 12, padding: 12 }}>
                   {info.transfer_notes}
                 </p>
               )}
@@ -362,7 +363,7 @@ export function AliasDepositPage() {
                 <div style={{ marginTop: 16 }}>
                   <label
                     htmlFor="transfer-reference"
-                    style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#5f5f68", marginBottom: 6 }}
+                    style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#5a6f78", marginBottom: 6 }}
                   >
                     Nº de operación o referencia{" "}
                     <span style={{ fontWeight: 500 }}>(opcional)</span>
@@ -377,13 +378,13 @@ export function AliasDepositPage() {
                     style={{
                       width: "100%",
                       boxSizing: "border-box",
-                      border: "1px solid #e2e0d9",
+                      border: "1px solid #d5e0e4",
                       borderRadius: 14,
                       padding: "12px 14px",
                       fontSize: 14,
                       fontWeight: 600,
                       background: "#fff",
-                      color: "#18181b",
+                      color: "#0c1a1f",
                       outline: "none",
                     }}
                   />

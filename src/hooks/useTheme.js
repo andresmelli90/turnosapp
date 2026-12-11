@@ -1,19 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 
-const KEY = "dashboard_theme_mode";
+/** Clave nueva: el default histórico era dark y quedó guardado en dashboard_theme_mode. */
+const KEY = "niva_dashboard_theme";
+const LEGACY_KEY = "dashboard_theme_mode";
 
 function read() {
   try {
-    return localStorage.getItem(KEY) === "light" ? "light" : "dark";
+    const stored = localStorage.getItem(KEY);
+    if (stored === "dark" || stored === "light") return stored;
+    // Migrar solo si el usuario había elegido explícitamente light en la clave vieja.
+    // El default anterior era dark, así que no heredamos "dark" legacy.
+    if (localStorage.getItem(LEGACY_KEY) === "light") return "light";
   } catch {
-    return "dark";
+    /* storage bloqueado */
   }
+  return "light";
 }
 
 /**
- * Tema del panel admin. Aplica data-theme en <html>.
- * Montar solo en AdminLayout para que persista entre /admin y /admin/settings.
- * Al desmontar (salir del admin) se quita data-theme para que la página pública siga el sistema.
+ * Tema del panel admin. Default: light.
+ * Oscuro solo si el usuario lo activa con el toggle.
  */
 export function useTheme() {
   const [theme, setTheme] = useState(read);
@@ -21,9 +27,10 @@ export function useTheme() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = theme === "light" ? "#f6f6f4" : "#09090b";
+    if (meta) meta.content = theme === "light" ? "#0d7377" : "#0c1a1f";
     try {
       localStorage.setItem(KEY, theme);
+      localStorage.removeItem(LEGACY_KEY);
     } catch {
       /* storage bloqueado */
     }
@@ -33,8 +40,7 @@ export function useTheme() {
     () => () => {
       delete document.documentElement.dataset.theme;
       const meta = document.querySelector('meta[name="theme-color"]');
-      // Al salir del admin no dejar el chrome del browser en color oscuro
-      if (meta) meta.content = "#f6f6f4";
+      if (meta) meta.content = "#0d7377";
     },
     []
   );

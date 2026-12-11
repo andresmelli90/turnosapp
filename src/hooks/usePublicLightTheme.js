@@ -14,12 +14,12 @@ export function usePublicLightTheme() {
 
     const meta = document.querySelector('meta[name="theme-color"]');
     const prevMeta = meta?.content;
-    if (meta) meta.content = "#f6f6f4";
+    if (meta) meta.content = "#0d7377";
 
     return () => {
       if (prev) root.dataset.theme = prev;
       else delete root.dataset.theme;
-      if (meta) meta.content = prevMeta || "#f6f6f4";
+      if (meta) meta.content = prevMeta || "#0d7377";
     };
   }, []);
 }

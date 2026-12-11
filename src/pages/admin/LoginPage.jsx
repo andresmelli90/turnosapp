@@ -3,6 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { Lock, Mail, Store, ArrowRight } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { Spinner } from "../../components/ui/Skeleton";
+import { PoweredByNiva } from "../../components/PoweredByNiva";
+import { APP_NAME, APP_TAGLINE } from "../../lib/brand";
+import { usePublicLightTheme } from "../../hooks/usePublicLightTheme";
 
 const INPUT_CLASS =
   "w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-sm text-fg placeholder:text-muted/70 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/15";
@@ -22,6 +25,7 @@ function slugify(text) {
 }
 
 export function LoginPage() {
+  usePublicLightTheme();
   const navigate = useNavigate();
 
   const [mode, setMode] = useState("login");
@@ -236,12 +240,13 @@ export function LoginPage() {
 
   return (
     <div className="safe-top safe-bottom flex min-h-screen items-center justify-center bg-bg px-4 py-10 text-fg">
-      <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 space-y-6">
+      <div className="w-full max-w-md space-y-6 rounded-2xl border border-line bg-surface p-6 shadow-panel">
         <div className="space-y-1">
-          <p className="text-xs font-semibold uppercase tracking-wider text-accent-text">
-            Panel de Comercios
+          <p className="font-display text-2xl font-bold tracking-tight text-accent sm:text-3xl">
+            {APP_NAME}
           </p>
-          <h1 className="text-xl font-semibold text-fg">
+          <p className="text-xs font-medium text-muted">{APP_TAGLINE}</p>
+          <h1 className="pt-3 text-xl font-semibold text-fg">
             {mode === "onboarding"
               ? "Configurá tu negocio"
               : mode === "login"
@@ -428,6 +433,7 @@ export function LoginPage() {
           </form>
         )}
       </div>
+      <PoweredByNiva variant="fixed" />
     </div>
   );
 }

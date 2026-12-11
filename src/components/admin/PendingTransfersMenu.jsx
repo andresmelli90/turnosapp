@@ -40,10 +40,10 @@ export function PendingTransfersMenu({
       <button
         type="button"
         onClick={onToggle}
-        className={`relative inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 sm:px-3 ${
+        className={`relative inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream/40 sm:px-3 ${
           count > 0
-            ? "border-accent/40 bg-accent-soft text-accent-text hover:border-accent/60"
-            : "border-line bg-surface text-muted hover:bg-surface-2 hover:text-fg"
+            ? "border-accent/50 bg-accent text-accent-fg hover:bg-accent-dark"
+            : "border-cream/15 bg-white/5 text-cream/80 hover:bg-white/10 hover:text-cream"
         }`}
         aria-expanded={open}
         aria-haspopup="true"

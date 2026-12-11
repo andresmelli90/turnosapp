@@ -73,9 +73,10 @@ import { DayCalendarView } from "../../components/admin/DayCalendarView";
 import { AppointmentDetailModal } from "../../components/admin/AppointmentDetailModal";
 import { CalendarSettingsModal } from "../../components/admin/CalendarSettingsModal";
 import { RescheduleModal } from "../../components/admin/RescheduleModal";
+import { PoweredByNiva } from "../../components/PoweredByNiva";
 
 const headerBtn =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-line/80 bg-surface/80 px-3 py-2 text-xs font-semibold text-fg shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-accent/50 hover:bg-surface hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60";
+  "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-cream/15 bg-white/5 px-3 py-2 text-xs font-semibold text-cream/90 transition-all duration-200 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream/40";
 
 const VIEW_KEY = "turnero_admin_view";
 const VIEWS = [
@@ -1012,26 +1013,22 @@ export function DashboardPage() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden bg-bg text-fg">
-      {/* Fondo ambiental sutil */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-72 bg-gradient-to-b from-accent/10 via-accent/5 to-transparent"
-      />
-
-      <header className="safe-top sticky top-0 z-30 border-b border-line/80 bg-bg/85 shadow-sm shadow-black/[0.02] backdrop-blur-xl">
+      <header className="safe-top sticky top-0 z-30 border-b border-white/10 bg-ink text-cream shadow-panel">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3 lg:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-accent text-accent-fg shadow-md shadow-accent/20 sm:flex">
-              <CalendarDays className="h-5 w-5" />
+            <div className="hidden h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[9px] bg-accent text-accent-fg sm:flex">
+              <span className="font-display text-sm font-bold leading-none">
+                {(tenant.business_name || "N").trim().charAt(0).toUpperCase()}
+              </span>
             </div>
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-extrabold tracking-tight sm:text-lg">
+              <h1 className="truncate text-sm font-bold tracking-tight text-cream sm:text-base">
                 {tenant.business_name}
               </h1>
-              <p className="hidden items-center gap-1.5 text-[11px] font-medium text-muted sm:flex sm:text-xs">
+              <p className="hidden items-center gap-1.5 text-[11px] font-medium text-cream/65 sm:flex sm:text-xs">
                 <span className="inline-block h-1.5 w-1.5 rounded-full bg-ok" />
                 Panel de administración
-                <span className="text-line">·</span>
+                <span className="text-cream/30">·</span>
                 <span className="truncate">{formatLongDate(selectedDate)}</span>
               </p>
             </div>
@@ -1041,7 +1038,7 @@ export function DashboardPage() {
             <button
               type="button"
               onClick={() => openBookingModal({ date: selectedDate })}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-accent-fg shadow-md shadow-accent/20 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:gap-2 sm:px-4 sm:text-sm"
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-bold text-accent-fg transition hover:bg-accent-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream/40 sm:gap-2 sm:px-4 sm:text-sm"
             >
               <Plus className="h-4 w-4" aria-hidden />
               <span className="sm:hidden">Nuevo</span>
@@ -1071,7 +1068,7 @@ export function DashboardPage() {
               aria-controls="notify-history-panel"
               title="Historial de notificaciones"
             >
-              <Bell className="h-4 w-4 text-accent-text" aria-hidden />
+              <Bell className="h-4 w-4 text-cream/80" aria-hidden />
               <span className="hidden lg:inline">Historial</span>
               {notifyUnread > 0 && (
                 <span className="absolute -right-1.5 -top-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums text-accent-fg shadow-sm">
@@ -1238,7 +1235,7 @@ export function DashboardPage() {
                 className={headerBtn}
                 title="Ver agenda pública"
               >
-                <ExternalLink className="h-4 w-4 text-accent-text" aria-hidden />
+                <ExternalLink className="h-4 w-4 text-cream/80" aria-hidden />
                 <span className="hidden lg:inline">Agenda pública</span>
               </a>
 
@@ -1251,18 +1248,18 @@ export function DashboardPage() {
                 {copied ? (
                   <Check className="h-4 w-4 text-ok" aria-hidden />
                 ) : (
-                  <Copy className="h-4 w-4 text-accent-text" aria-hidden />
+                  <Copy className="h-4 w-4 text-cream/80" aria-hidden />
                 )}
                 <span className="hidden lg:inline">{copied ? "Copiado" : "Copiar link"}</span>
               </button>
 
               <Link to="/admin/analytics" className={headerBtn} title="Analytics">
-                <BarChart3 className="h-4 w-4 text-accent-text" aria-hidden />
+                <BarChart3 className="h-4 w-4 text-cream/80" aria-hidden />
                 <span className="hidden lg:inline">Analytics</span>
               </Link>
 
               <Link to="/admin/settings" className={headerBtn} title="Configuración">
-                <Settings className="h-4 w-4 text-accent-text" aria-hidden />
+                <Settings className="h-4 w-4 text-cream/80" aria-hidden />
                 <span className="hidden lg:inline">Configuración</span>
               </Link>
 
@@ -1280,9 +1277,9 @@ export function DashboardPage() {
                   title="Configurar avisos de turnos nuevos"
                 >
                   {notifyPrefs.toasts || notifyPrefs.sound || notifyPrefs.browser ? (
-                    <Bell className="h-4 w-4 text-accent-text" aria-hidden />
+                    <Bell className="h-4 w-4 text-cream/80" aria-hidden />
                   ) : (
-                    <BellOff className="h-4 w-4 text-muted" aria-hidden />
+                    <BellOff className="h-4 w-4 text-cream/50" aria-hidden />
                   )}
                   <span className="hidden lg:inline">Avisos</span>
                 </button>
@@ -1360,9 +1357,9 @@ export function DashboardPage() {
                 title={theme === "dark" ? "Modo claro" : "Modo oscuro"}
               >
                 {theme === "dark" ? (
-                  <Sun className="h-4 w-4 text-accent-text" />
+                  <Sun className="h-4 w-4 text-cream/80" />
                 ) : (
-                  <Moon className="h-4 w-4 text-accent-text" />
+                  <Moon className="h-4 w-4 text-cream/80" />
                 )}
               </button>
 
@@ -1371,7 +1368,7 @@ export function DashboardPage() {
                 onClick={handleLogout}
                 aria-label="Cerrar sesión"
                 title="Cerrar sesión"
-                className="inline-flex min-h-10 items-center justify-center rounded-xl border border-line/80 bg-surface/80 px-3 text-muted shadow-sm transition-all hover:border-bad/50 hover:bg-bad-soft hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/50"
+                className="inline-flex min-h-10 items-center justify-center rounded-xl border border-cream/15 bg-white/5 px-3 text-cream/80 transition-all hover:border-bad/40 hover:bg-bad/20 hover:text-bad focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bad/50"
               >
                 <LogOut className="h-4 w-4" />
               </button>
@@ -1640,6 +1637,10 @@ export function DashboardPage() {
           <StatsCards stats={stats} />
         </section>
       </main>
+
+      <footer className="border-t border-line/70">
+        <PoweredByNiva variant="bar" />
+      </footer>
 
       <ManualBookingModal
         open={modal.open}

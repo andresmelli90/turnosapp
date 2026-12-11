@@ -32,18 +32,18 @@ export const CALENDAR_DEFAULTS = {
   /** Colores de superficie */
   bgColor: "#ffffff",
   gridBgColor: "#ffffff",
-  headerBgColor: "#f6f6f4",
+  headerBgColor: "#f4f8f9",
   /** Textos */
-  textColor: "#18181b",
-  mutedTextColor: "#5f5f68",
-  headerTextColor: "#18181b",
+  textColor: "#0c1a1f",
+  mutedTextColor: "#5a6f78",
+  headerTextColor: "#0c1a1f",
   /** Grilla */
-  gridLineColor: "#e2e0d9",
+  gridLineColor: "#d5e0e4",
   /** Bloques de turno */
   useStationColors: true,
-  eventBgColor: "#fef3c7",
-  eventTextColor: "#18181b",
-  eventBorderColor: "#fbbf24",
+  eventBgColor: "#d4f0f1",
+  eventTextColor: "#0c1a1f",
+  eventBorderColor: "#0d7377",
   /** Contenido del cuadro */
   showEventTime: true,
   eventTimeMode: "start",

@@ -10,6 +10,8 @@ import {
 import { usePublicLightTheme } from "../../hooks/usePublicLightTheme";
 import { Spinner } from "../../components/ui/Skeleton";
 import { DirectoryMap } from "../../components/public/DirectoryMap";
+import { PoweredByNiva } from "../../components/PoweredByNiva";
+import { APP_NAME } from "../../lib/brand";
 
 const FIELD =
   "w-full rounded-xl border border-line bg-bg px-3.5 py-3 text-sm text-fg outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/15";
@@ -45,7 +47,7 @@ export function BusinessDirectoryPage() {
   const [viewMode, setViewMode] = useState("list"); // "list" | "map"
 
   useEffect(() => {
-    document.title = "Buscar negocios · Turnero";
+    document.title = `Buscar negocios · ${APP_NAME}`;
   }, []);
 
   useEffect(() => {
@@ -126,9 +128,9 @@ export function BusinessDirectoryPage() {
           to="/"
           className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted hover:text-fg"
         >
-          Turnero
+          {APP_NAME}
         </Link>
-        <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
           Buscar un negocio
         </h1>
         <p className="text-sm text-muted">
@@ -388,6 +390,9 @@ export function BusinessDirectoryPage() {
           Gestionar turno
         </Link>
       </p>
+      <div className="mt-6 flex justify-center">
+        <PoweredByNiva variant="bar" />
+      </div>
     </main>
   );
 }

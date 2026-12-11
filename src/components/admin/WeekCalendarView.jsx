@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+﻿import { useMemo, useRef } from "react";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
   formatDisplayDate,
@@ -262,11 +262,11 @@ export function WeekCalendarView({
                                 ? {}
                                 : {
                                     background:
-                                      calendarPrefs?.eventBgColor || "#fef3c7",
+                                      calendarPrefs?.eventBgColor || "#d4f0f1",
                                     color:
-                                      calendarPrefs?.eventTextColor || "#18181b",
+                                      calendarPrefs?.eventTextColor || "#0c1a1f",
                                     borderColor:
-                                      calendarPrefs?.eventBorderColor || "#fbbf24",
+                                      calendarPrefs?.eventBorderColor || "#0d7377",
                                   }),
                             }}
                             title={`${appointmentEventTitle(app, calendarPrefs)}${

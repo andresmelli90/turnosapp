@@ -13,7 +13,7 @@ export function buildIcsDataUrl({ title, date, startTime, endTime, location = ""
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Turnero//ES",
+    "PRODID:-//NivaTurnos//ES",
     "BEGIN:VEVENT",
     `UID:${date}-${startTime}-${Math.random().toString(36).slice(2)}@turnero`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").split(".")[0]}Z`,

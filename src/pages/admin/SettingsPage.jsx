@@ -926,19 +926,19 @@ export function SettingsPage() {
 
   return (
     <div className="safe-bottom min-h-screen bg-bg pb-14 text-fg">
-      <header className="safe-top sticky top-0 z-20 border-b border-line bg-surface/95 backdrop-blur-md">
+      <header className="safe-top sticky top-0 z-20 border-b border-white/10 bg-ink text-cream shadow-panel">
         <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             <Link
               to="/admin"
               aria-label="Volver al panel"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-bg text-muted transition hover:border-accent hover:text-accent-text"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cream/15 bg-white/5 text-cream/80 transition hover:bg-white/10 hover:text-cream"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
             <div className="min-w-0">
-              <h1 className="truncate text-base font-semibold text-fg">Configuración</h1>
-              <p className="truncate text-xs text-muted">
+              <h1 className="truncate text-base font-semibold text-cream">Configuración</h1>
+              <p className="truncate text-xs text-cream/65">
                 Puestos, servicios, señas y reservas
               </p>
             </div>
@@ -946,10 +946,8 @@ export function SettingsPage() {
 
           {tenant && (
             <span
-              className={`self-start rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide sm:self-auto ${
-                subscriptionActive
-                  ? "bg-ok-soft text-ok"
-                  : "bg-warn-soft text-warn"
+              className={`self-start rounded-full border border-cream/20 bg-white/5 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-cream/90 sm:self-auto ${
+                subscriptionActive ? "" : "border-warn/40 text-warn"
               }`}
             >
               {tenant.subscription_plan || "—"} · {tenant.subscription_status || "—"}
@@ -968,8 +966,8 @@ export function SettingsPage() {
               onClick={() => selectTab(id)}
               className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                 tab === id
-                  ? "bg-accent text-accent-fg"
-                  : "border border-line bg-bg text-muted hover:text-fg"
+                  ? "bg-cream text-fg"
+                  : "border border-cream/15 bg-white/5 text-cream/75 hover:bg-white/10 hover:text-cream"
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
