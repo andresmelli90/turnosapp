@@ -117,7 +117,20 @@ Deno.serve(async (req) => {
       related,
       certPem: creds?.cert_pem,
       keyPem: creds?.key_pem,
-      useSdkSandbox: creds?.use_sdk_sandbox ?? true,
+      cachedTa: creds?.ta_token && creds?.ta_sign
+        ? {
+          token: creds.ta_token,
+          sign: creds.ta_sign,
+          expiresAt: creds.ta_expires_at ?? "",
+        }
+        : null,
+      onTaRefresh: async (ta) => {
+        await admin.from("afip_credentials").update({
+          ta_token: ta.token,
+          ta_sign: ta.sign,
+          ta_expires_at: ta.expiresAt.toISOString(),
+        }).eq("tenant_id", tenant.id);
+      },
     });
 
     const { data: updated, error: updErr } = await supabase

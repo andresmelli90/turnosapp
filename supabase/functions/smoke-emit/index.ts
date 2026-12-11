@@ -6,7 +6,7 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-/** Emite una Factura C de $121 a Consumidor Final para validar homologación. */
+/** Emite una Factura C/B de prueba a Consumidor Final (WSAA/WSFE directo). */
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return json({ ok: true });
 
@@ -138,7 +138,20 @@ Deno.serve(async (req) => {
         condicionIvaReceptorId: 5, // Consumidor Final
         certPem: creds?.cert_pem,
         keyPem: creds?.key_pem,
-        useSdkSandbox: creds?.use_sdk_sandbox ?? true,
+        cachedTa: creds?.ta_token && creds?.ta_sign
+          ? {
+            token: creds.ta_token,
+            sign: creds.ta_sign,
+            expiresAt: creds.ta_expires_at ?? "",
+          }
+          : null,
+        onTaRefresh: async (ta) => {
+          await admin.from("afip_credentials").update({
+            ta_token: ta.token,
+            ta_sign: ta.sign,
+            ta_expires_at: ta.expiresAt.toISOString(),
+          }).eq("tenant_id", tenant.id);
+        },
       });
     } catch (afipErr) {
       const message = afipErr instanceof Error ? afipErr.message : String(afipErr);
@@ -173,8 +186,8 @@ Deno.serve(async (req) => {
       mock: result.mock === true,
       invoice: updated,
       message: result.mock
-        ? "Emitido en modo MOCK (falta AFIP_SDK_ACCESS_TOKEN)."
-        : "Emitido con Afip SDK / homologación.",
+        ? "Emitido en modo MOCK (falta certificado ARCA)."
+        : "Emitido con WSAA/WSFE directo.",
     });
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);

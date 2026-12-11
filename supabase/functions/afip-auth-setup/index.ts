@@ -22,10 +22,16 @@ Deno.serve(async (req) => {
     if (!userData.user) return json({ error: "unauthorized" }, 401);
 
     const body = await req.json();
-    const useSdkSandbox = body.useSdkSandbox !== false;
-    const certPem = body.certPem ? String(body.certPem) : null;
-    const keyPem = body.keyPem ? String(body.keyPem) : null;
+    const certPem = body.certPem ? String(body.certPem).trim() : "";
+    const keyPem = body.keyPem ? String(body.keyPem).trim() : "";
     const environment = body.environment === "prod" ? "prod" : "dev";
+
+    if (!certPem || !keyPem) {
+      return json({ error: "Se requieren certificado y clave privada PEM." }, 400);
+    }
+    if (!certPem.includes("BEGIN CERTIFICATE") || !keyPem.includes("BEGIN")) {
+      return json({ error: "PEM inválido: revisá que incluyan BEGIN CERTIFICATE / BEGIN PRIVATE KEY." }, 400);
+    }
 
     const { data: tenant } = await supabase
       .from("tenants")
@@ -47,33 +53,36 @@ Deno.serve(async (req) => {
       .eq("tenant_id", tenant.id)
       .maybeSingle();
 
+    const payload = {
+      use_sdk_sandbox: false,
+      cert_pem: certPem,
+      key_pem: keyPem,
+      ta_token: null as string | null,
+      ta_sign: null as string | null,
+      ta_expires_at: null as string | null,
+    };
+
     if (existing) {
       const { error } = await supabase
         .from("afip_credentials")
-        .update({
-          use_sdk_sandbox: useSdkSandbox,
-          cert_pem: useSdkSandbox ? null : certPem,
-          key_pem: useSdkSandbox ? null : keyPem,
-        })
+        .update(payload)
         .eq("id", existing.id);
       if (error) return json({ error: error.message }, 500);
     } else {
       const { error } = await supabase.from("afip_credentials").insert({
         tenant_id: tenant.id,
-        use_sdk_sandbox: useSdkSandbox,
-        cert_pem: useSdkSandbox ? null : certPem,
-        key_pem: useSdkSandbox ? null : keyPem,
+        ...payload,
       });
       if (error) return json({ error: error.message }, 500);
     }
 
     return json({
       ok: true,
-      useSdkSandbox,
       environment,
-      hint: useSdkSandbox
-        ? "Homologación con CUIT sandbox de Afip SDK (20409378472)."
-        : "Certificado propio guardado. Asegurate de habilitar WSFE en ARCA.",
+      mode: "direct",
+      hint: environment === "prod"
+        ? "Certificado de producción guardado. Emisión vía WSAA/WSFE directo."
+        : "Certificado de homologación guardado. Emisión vía WSAA/WSFE (wsaahomo / wswhomo).",
     });
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);

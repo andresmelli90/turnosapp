@@ -35,7 +35,7 @@ Deno.serve(async (req) => {
     const { data: creds } = tenant
       ? await supabase
         .from("afip_credentials")
-        .select("use_sdk_sandbox")
+        .select("cert_pem, key_pem, ta_token, ta_expires_at")
         .eq("tenant_id", tenant.id)
         .maybeSingle()
       : { data: null };
@@ -59,56 +59,65 @@ Deno.serve(async (req) => {
     const mockCount = rows.length - realCount;
     const lastReal = rows.find((r) => !isMock(r)) ?? null;
 
-    const sdkConfigured = Boolean(Deno.env.get("AFIP_SDK_ACCESS_TOKEN")?.trim());
+    const hasCert = Boolean(creds?.cert_pem?.trim() && creds?.key_pem?.trim());
+    const taCached = Boolean(
+      creds?.ta_token &&
+        creds?.ta_expires_at &&
+        new Date(creds.ta_expires_at).getTime() > Date.now() + 10 * 60_000,
+    );
+    const mode: "direct" | "mock" = hasCert ? "direct" : "mock";
     const lastMock = lastInv ? isMock(lastInv) : false;
+
+    const hint = mode === "direct"
+      ? (taCached
+        ? "WSAA/WSFE directo. Ticket de acceso cacheado."
+        : "WSAA/WSFE directo listo. Emití una factura de prueba.")
+      : "Falta certificado ARCA (cert + key PEM). Sin eso las emisiones son mock.";
 
     return json({
       ok: true,
-      sdkConfigured,
-      mockMode: !sdkConfigured,
+      mode,
+      hasCert,
+      taCached,
+      mockMode: mode === "mock",
       hasResend: Boolean(Deno.env.get("RESEND_API_KEY")?.trim()),
       tenant: tenant
         ? {
-            id: tenant.id,
-            businessName: tenant.business_name,
-            afipEnvironment: tenant.afip_environment ?? "dev",
-          }
+          id: tenant.id,
+          businessName: tenant.business_name,
+          afipEnvironment: tenant.afip_environment ?? "dev",
+        }
         : null,
       emitter,
-      useSdkSandbox: creds?.use_sdk_sandbox ?? true,
       authorizedCount: rows.length,
       realAuthorizedCount: realCount,
       mockAuthorizedCount: mockCount,
       hasRealCae: realCount > 0,
       lastAuthorized: lastInv
         ? {
-            id: lastInv.id,
-            cae: lastInv.cae,
-            voucherType: lastInv.voucher_type,
-            number: lastInv.number,
-            puntoVenta: lastInv.punto_venta,
-            issuedAt: lastInv.issued_at,
-            total: lastInv.total_amount,
-            mock: lastMock,
-          }
+          id: lastInv.id,
+          cae: lastInv.cae,
+          voucherType: lastInv.voucher_type,
+          number: lastInv.number,
+          puntoVenta: lastInv.punto_venta,
+          issuedAt: lastInv.issued_at,
+          total: lastInv.total_amount,
+          mock: lastMock,
+        }
         : null,
       lastRealAuthorized: lastReal
         ? {
-            id: lastReal.id,
-            cae: lastReal.cae,
-            voucherType: lastReal.voucher_type,
-            number: lastReal.number,
-            puntoVenta: lastReal.punto_venta,
-            issuedAt: lastReal.issued_at,
-            total: lastReal.total_amount,
-            mock: false,
-          }
+          id: lastReal.id,
+          cae: lastReal.cae,
+          voucherType: lastReal.voucher_type,
+          number: lastReal.number,
+          puntoVenta: lastReal.punto_venta,
+          issuedAt: lastReal.issued_at,
+          total: lastReal.total_amount,
+          mock: false,
+        }
         : null,
-      hint: !sdkConfigured
-        ? "Falta AFIP_SDK_ACCESS_TOKEN en secrets de Supabase. Sin eso, las emisiones son mock (CAE inventado)."
-        : realCount > 0
-        ? "Afip SDK conectado y hay al menos un CAE real."
-        : "Afip SDK conectado. Emití una factura de prueba para obtener CAE real (los mock anteriores no cuentan).",
+      hint,
     });
   } catch (err) {
     return json({ error: err instanceof Error ? err.message : String(err) }, 500);
