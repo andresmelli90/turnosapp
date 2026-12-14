@@ -3,6 +3,7 @@
  * Sin certificado → mock local (solo demos UI).
  */
 
+import { buildAfipQrUrl } from "./arca/qr.ts";
 import { isTaValid, loginCms, type TaCredentials } from "./arca/wsaa.ts";
 import { feCaeSolicitar, feCompUltimoAutorizado } from "./arca/wsfe.ts";
 
@@ -110,6 +111,19 @@ async function createVoucherDirect(input: CreateVoucherInput): Promise<CreateVou
     related: input.related,
   });
 
+  const issuedAt = new Date().toISOString();
+  const qrData = buildAfipQrUrl({
+    issuedAt,
+    cuit: taxId,
+    puntoVenta: input.puntoVenta,
+    voucherType: input.voucherType,
+    number: result.voucherNumber,
+    total: input.total,
+    docType: input.docType,
+    docNumber: input.docNumber,
+    cae: result.cae,
+  });
+
   return {
     cae: result.cae,
     caeDue: result.caeDue,
@@ -120,7 +134,7 @@ async function createVoucherDirect(input: CreateVoucherInput): Promise<CreateVou
       xml: result.rawXml.slice(0, 8000),
     },
     pdfBase64: null,
-    qrData: null,
+    qrData,
     mock: false,
     mode: "direct",
   };

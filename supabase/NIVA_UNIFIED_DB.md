@@ -11,10 +11,11 @@ Ambos frontends apuntan al mismo `VITE_SUPABASE_URL` / anon key.
 | Turnos | `tenants`, `stations`, `services`, `schedules`, `appointments`, … |
 | POS | `businesses`, `staff`, `products`, `sales`, `billing_*`, … |
 | Facturación | `emitters`, `afip_credentials`, `customers`, `invoices`, `invoice_items` + columna `tenants.afip_environment` |
+| Gastos | `expense_categories`, `expenses`, `expense_recurring`, `expense_budgets` (+ Storage `expense-receipts`) |
 | Bridge | `niva_orgs`, `niva_org_products` (vínculo opcional comercio ↔ productos) |
 
-`businesses` (POS) y `tenants` (Turnos/Facturación) siguen separados; se vinculan vía `niva_orgs`.
-Facturación **reutiliza** `tenants` de Turnos (no crea otra tabla de comercios).
+`businesses` (POS) y `tenants` (Turnos/Facturación/Gastos) siguen separados; se vinculan vía `niva_orgs`.
+Facturación y Gastos **reutilizan** `tenants` de Turnos (no crean otra tabla de comercios).
 
 ## Edge Functions
 
